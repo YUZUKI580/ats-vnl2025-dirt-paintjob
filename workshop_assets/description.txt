@@ -1,0 +1,15 @@
+Static graded dirt paintjobs for the 2025 Volvo VNL 860 (volvo.vnl2025) in American Truck Simulator.
+
+[h1]Included Tiers (Equip at any Service Shop)[/h1]
+[*] [b]30% - Light Rain & Dust[/b]: Subtle road mist, door-seam rain streaks, and light dust.
+[*] [b]60% - Medium Dry Dust & Mud[/b]: Visible dry road dust, front wheel-arch mud splatters, and lower-panel spray.
+[*] [b]100% - Heavy Mud Road[/b]: Heavy mud buildup along lower cab, fenders, rear sleeper wall, and painted sideskirts.
+
+[h1]Features[/h1]
+[*] Built on the official 2025 Volvo VNL 860 4096x4096 UV layout + 2048x2048 matching painted sideskirts.
+[*] Physical Alpha gloss control: clean paint keeps clear-coat shine while dry dust renders matte.
+[*] Zero glass shader overrides - 100% compatible with rain/graphics mods.
+[*] Compatible with ATS 1.62+.
+
+[hr][/hr]
+2025 Volvo VNL 860 静态分级污渍涂装（无需里程积累，修理厂涂装栏直接切换 30% / 60% / 100% 三档）。包含车身与配套侧裙贴图，不改动原车玻璃材质，兼容雨滴与画质 Mod。

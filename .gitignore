@@ -1,0 +1,21 @@
+# Generated mod builds & packages
+build/
+dist/
+workshop_upload/
+*.scs
+*.dds
+
+# Local binary tools (download separately)
+tools/texconv.exe
+tools/*.exe
+
+# Third-party/SCS extracted UV templates (do not redistribute)
+assets/template_*.png
+
+# Python cache & OS files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
