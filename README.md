@@ -1,76 +1,56 @@
-# ATS 2025 Volvo VNL 860 Static Graded Dirt Paintjobs
+# ATS 2025 Volvo VNL Dirt & Frosty Winter Pack (Body Paintjobs + Instant 3D Glass & Telemetry Daemon)
 
-《美国卡车模拟》（American Truck Simulator）**2025 Volvo VNL 860 (`volvo.vnl2025`)** 静态分级污渍涂装自动化构建工程。
+《美国卡车模拟》（American Truck Simulator **1.62+**）**2025 Volvo VNL (`volvo.vnl2025`)** 双季节写实污渍与雪景残雪自动化工程，一次构建同时产出**两份完整独立版本**：
+1. **原版（Standard Edition — 日常晴雨 / 兼容 Realistic Rain v5.2.1）**：照片级微砂砾颗粒、真实双雨刮极坐标同心刮丝、精细化后视镜上方斜房檐（挡雨檐）积灰与随窗升降侧窗 + 精细化 860 车身/侧裙三档涂装。
+2. **冬季版（Frosty Winter Edition — 专为 Grimes Frosty Winter v6.2 调优）**：在原版精细颗粒与同心刮痕基础上，于左 A 柱折返边、左下三角窝及底部雨刮槽保留少量写实半融颗粒残雪与公路融雪盐霜膜，侧窗斜底胶条与斜房檐窝藏细微霜雪粒 + 860 冬季盐霜雪泥三档涂装。
 
-支持一键合成 **30% / 60% / 100%** 三档污渍贴图、导出 **BC3/DXT5 DDS（含 Mipmaps）**、生成合法 SCS **二进制 `.tobj`**、校验 `.sii` ↔ `.tobj` 路径一致性，并打包为 `.scs` 或 Steam 创意工坊上传目录。
+![Standard vs Frosty Winter Comparison](assets/vnl2025_glass_edition_comparison.png)
 
-![Workshop Preview](workshop_assets/workshop_preview.jpg)
+## Key Highlights / 核心特性
 
-## Features / 功能特点
+- **Mod 管理器点开即生效（无需进修理厂，零存档污染）**：
+  - 原位无损叠层 6 组模型（`f_window/basic`、`defrost`、`basic_int`、`defrost_int`、`cabin/win_open`、`interior/anim/anim`），由官方 `SCS Conversion Tools v2.21` 编译，`pmd_patcher.py` 100% 保留原厂 `/automat/...` 着色器与全部 7/5 Look、Variant 表。
+- **精细化侧窗梯形房檐 & 860 车身门框房檐积灰**：
+  - 侧窗严格对齐真实 3D 梯形边界（后视镜上方斜向门框挡雨檐 `y_top = max(0, 0.65 - 2.32*x)` 窝风积灰与悬垂滴水痕 + 前低后高斜底刮水胶条 `y_bot = 1.00 - 0.23*x` 积灰与摇窗纵向微刮丝），100% 绑定升降骨骼随摇窗同步移动。
+  - 860 车身 UV 精细贴合车门上房檐、风挡上方车顶前檐、高顶导流凹槽折线与左右后视镜迎风壳，彻底消除硬切色块。
+- **全自动里程演进 + 雨/雪刮水联动守护进程 (`dirt_daemon.py`)**：
+  - 自动识别 `standard` / `winter` 目录，按真实里程推进 `clean → light_30 (~150 km) → medium_60 (~450 km) → heavy_100 (~900 km)`，持续开雨刮 ≥ 40 秒自动切换至 `rain_washed`（雨后水痕 / 风雪半融冰碴水痕态）。
 
-- **3 个静态分级档位**（无需里程积累，修理厂涂装栏直接切换）：
-  - `30%` — Light Rain & Dust（轻度雨后水痕与浮灰）
-  - `60%` — Medium Dry Dust & Mud（中度干灰与前轮眉泥点）
-  - `100%` — Heavy Mud Road（重度泥路污渍）
-- **贴合 2025 Volvo VNL 860 真实 UV 分布**：
-  - 4096×4096 车身贴图：迎风鼻锥虫渍与纵向气流灰纹、前轮眉双层甩泥、门缝/后视镜/行李舱门垂直重力雨痕、卧铺后墙负压涡流积灰、车顶轻度浮灰。
-  - 2048×2048 配套侧裙贴图：通过 `simple_paint_job_data` 与 `acc_list[]` 绑定喷漆侧裙，保持整车观感连贯。
-- **物理 Alpha 光泽控制**：干净车漆保持高 Alpha（清漆高光），干灰覆盖区压低 Alpha（哑光磨砂感）。
-- **零玻璃材质冲突**：不改动原车玻璃 shader，兼容各类雨滴与画质 Mod，适配 **ATS 1.62+**。
-- **纯 Python 自动化工具链**：自带 SCS 二进制 `.tobj` 生成与校验器（`01 0A B1 70` 标准头部）。
+## Dual-Edition Deliverables / 双版本构建产物
 
-## Directory Structure / 目录结构
+运行 `python src/build_combined_mod.py` 后在 `dist/` 与工坊目录输出两套独立产物（请按当前游玩季节**二选一启用**）：
 
-```text
-.
-├── src/
-│   ├── tobj_writer.py             # SCS 二进制 .tobj 生成与回读校验器
-│   ├── generate_dirt_textures.py  # 贴图合成（RGB + Alpha 光泽）与 DDS 导出封装
-│   ├── build_mod.py               # 生成 Mod 结构、ZIP_STORED 打包 .scs 并校验路径
-│   └── build_workshop.py          # 生成 SCS Workshop Uploader 合规上传目录
-├── assets/
-│   ├── base_color.png             # 4096×4096 底色底图（缺失时自动生成纯白底）
-│   ├── dirt_master.png            # 4096×4096 RGBA 透明底车身污渍主图
-│   └── sideskirt_dirt_master.png  # 2048×2048 RGBA 透明底侧裙污渍主图
-├── workshop_assets/
-│   ├── workshop_preview.jpg       # 640×360 创意工坊预览图
-│   └── description.txt            # 中英双语 BBCode 简介
-├── requirements.txt
-└── .gitignore
+| 版本 | 单文件即开即用包 (`.scs`) | 本地全自动文件夹型 Mod（配合 `dirt_daemon.py`） | Steam 创意工坊上传目录 |
+| :--- | :--- | :--- | :--- |
+| **原版（日常晴雨 / Realistic Rain）** | `dist/volvo_vnl2025_dirt_standard.scs` | `dist/volvo_vnl2025_dirt_mod/` | `workshop_upload/` |
+| **冬季版（适配 Frosty Winter v6.2）** | `dist/volvo_vnl2025_dirt_winter.scs` | `dist/volvo_vnl2025_dirt_mod_winter/` | `workshop_upload_winter/` |
+
+## Usage / 安装与自动演进用法
+
+### 1. 静态单包即开即用
+- 日常晴雨：复制 `dist/volvo_vnl2025_dirt_standard.scs` 到 `文档\American Truck Simulator\mod\` 并勾选启用；
+- 冬季雪景（开启 `frosty_ats_v6_2` 时）：复制 `dist/volvo_vnl2025_dirt_winter.scs` 到 `mod\` 并勾选启用（停用原版包）。
+
+### 2. 本地全自动演进模式（里程积灰 + 雨/雪刮水动态换图）
+将 `dist/volvo_vnl2025_dirt_mod`（或冬季版 `dist/volvo_vnl2025_dirt_mod_winter`）复制到 `文档\American Truck Simulator\mod\` 并在 Mod 管理器勾选，安装 [RenCloud/scs-sdk-plugin](https://github.com/RenCloud/scs-sdk-plugin/releases) 的 `scs-telemetry.dll` 后运行：
+
+```powershell
+# 原版全自动守护
+python src/dirt_daemon.py --mod-dir "$env:USERPROFILE\Documents\American Truck Simulator\mod\volvo_vnl2025_dirt_mod"
+
+# 冬季版全自动守护（目录名含 winter 会自动切换冬季残雪贴图库）
+python src/dirt_daemon.py --mod-dir "$env:USERPROFILE\Documents\American Truck Simulator\mod\volvo_vnl2025_dirt_mod_winter"
+
+# 随时手动秒切任意状态调试 (0 | 30 | 60 | 100 | rain | snow)
+python src/set_dirt_state.py snow --mod-dir "$env:USERPROFILE\Documents\American Truck Simulator\mod\volvo_vnl2025_dirt_mod_winter"
 ```
 
-## Prerequisites / 环境依赖
-
-1. **Python 3.10+**
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. **BC3/DXT5 DDS 转换工具**（任选其一，推荐 `texconv.exe`）：
-   - **DirectXTex `texconv.exe`（推荐）**：从 [DirectXTex Releases](https://github.com/microsoft/DirectXTex/releases) 下载，放到 `tools/texconv.exe` 或加入系统 `PATH`。
-   - 或安装 `nvcompress`（NVIDIA Texture Tools）或 `ImageMagick`（`magick`）。
-
-## Usage / 快速构建
-
-1. **构建本地 `.scs` Mod 包**（输出至 `dist/volvo_vnl_dirt_static.scs`）：
-   ```bash
-   python src/build_mod.py
-   ```
-   将生成的 `dist/volvo_vnl_dirt_static.scs` 直接放入 `Documents/American Truck Simulator/mod/` 根目录即可。
-
-2. **生成 Steam 创意工坊上传目录**（输出至 `workshop_upload/`）：
-   ```bash
-   python src/build_workshop.py
-   ```
-   打开 `SCS Workshop Uploader` 选择 `workshop_upload/`，预览图选择 `workshop_assets/workshop_preview.jpg`（640×360），直接上传即可。
-
-3. **自定义手绘污渍图或更换车型**：
-   - 将你的透明底手绘污渍稿保存为 `assets/dirt_master.png`（可选 `assets/sideskirt_dirt_master.png`、`assets/base_color.png`），重新运行 `python src/build_mod.py`。
-   - 更换车型时修改 `src/build_mod.py` 顶部的 `TRUCK_CODE = "volvo.vnl2025"`。
-
-## Disclaimer / 说明
-
-- 本仓库不包含 ATS 原版游戏文件及第三方 UV 模板图（`assets/template_*.png` 已加入 `.gitignore`）。
-- 如需手动对齐手绘稿，请前往 [SCS 官方论坛模板汇总帖](https://forum.scssoft.com/viewtopic.php?t=288778) 获取 Volvo VNL 2025 UV 模板。
+### 3. 一键完整重构建
+```bash
+python src/generate_dirt_textures.py --edition both --regen-masters
+python src/generate_glass_dirt_textures.py --edition both
+python src/build_combined_mod.py
+```
 
 ## License
 

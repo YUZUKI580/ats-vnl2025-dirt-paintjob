@@ -2,6 +2,7 @@
 build/
 dist/
 workshop_upload/
+workshop_upload_winter/
 *.scs
 *.dds
 

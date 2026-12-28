@@ -1,15 +1,15 @@
-Static graded dirt paintjobs for the 2025 Volvo VNL 860 (volvo.vnl2025) in American Truck Simulator.
+Standard Edition Photorealistic Dirt Pack for the 2025 Volvo VNL (volvo.vnl2025) in ATS 1.62+.
 
-[h1]Included Tiers (Equip at any Service Shop)[/h1]
-[*] [b]30% - Light Rain & Dust[/b]: Subtle road mist, door-seam rain streaks, and light dust.
-[*] [b]60% - Medium Dry Dust & Mud[/b]: Visible dry road dust, front wheel-arch mud splatters, and lower-panel spray.
-[*] [b]100% - Heavy Mud Road[/b]: Heavy mud buildup along lower cab, fenders, rear sleeper wall, and painted sideskirts.
+[h1]1. Instant-Activation 3D Glass Dirt (Windshield & Rolling Side Windows)[/h1]
+[*] Enable in Mod Manager and load your save — works immediately on your current truck with ZERO repair shop visit!
+[*] Photorealistic dried mineral granulation, jagged wiper-stop ridge, and true pivot-aligned concentric wiper smear arcs.
+[*] Refined trapezoid side-window dust & drip streaks tucked under the slanted mirror-brow overhang eave and sloping lower sill (rolls down with windows!).
+[*] Zero-conflict with Realistic Rain v5.2.1, Realistic Headlighting, Weather 4.0, True Mirror FOV, and Sound Fixes Pack.
 
-[h1]Features[/h1]
-[*] Built on the official 2025 Volvo VNL 860 4096x4096 UV layout + 2048x2048 matching painted sideskirts.
-[*] Physical Alpha gloss control: clean paint keeps clear-coat shine while dry dust renders matte.
-[*] Zero glass shader overrides - 100% compatible with rain/graphics mods.
-[*] Compatible with ATS 1.62+.
+[h1]2. Refined Body & Sideskirt Dirt Paintjobs (VNL 860 / 74h)[/h1]
+[*] Equip under Paintjobs in any Service Shop: 30% Light / 60% Medium / 100% Heavy (refined mirror-brow overhang, roof brow & sideskirts).
 
 [hr][/hr]
-2025 Volvo VNL 860 静态分级污渍涂装（无需里程积累，修理厂涂装栏直接切换 30% / 60% / 100% 三档）。包含车身与配套侧裙贴图，不改动原车玻璃材质，兼容雨滴与画质 Mod。
+2025 Volvo VNL 原版写实污渍整合包（适配日常晴雨 & Realistic Rain v5.2.1）：
+1. 3D 透明玻璃污渍：Mod 管理器勾选即生效！照片级微砂砾颗粒、真实双雨刮同心刮丝、精细化后视镜上方斜房檐积灰与随窗升降侧窗。
+2. 精细化 860 车身（含门框房檐、车顶前檐、后视镜壳）+ 侧裙三档污渍涂装。

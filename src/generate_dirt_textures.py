@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
 """
-生成 ATS 2025 Volvo VNL 860 静态分级污渍涂装贴图（30% / 60% / 100%）。
+生成 ATS 2025 Volvo VNL 860 静态分级车身与侧裙污渍涂装贴图（30% / 60% / 100%），
+支持「原版 Standard（干灰泥浆）」与「冬季版 Winter（融雪盐灰 + 轮眉下裙残雪泥浆）」双版本输出。
 
-功能：
-1. 读取 assets/base_color.png（缺失时自动生成 4096x4096 纯白底图）。
-2. 读取 assets/dirt_master.png（RGBA 透明底污渍主图；缺失时自动生成 4096x4096 程序化测试占位污渍图，
-   模拟：前轮眉切线方向向后上方发散的泥点飞溅、前保险杠下缘灰雾、车门缝隙纵向水痕）。
-3. 按 30%、60%、100% 合成最终贴图：
-   - RGB 通道：叠加对应透明度的灰尘/泥浆颜色。
-   - Alpha 通道（控制 ATS 清漆高光/哑光质感）：干净车漆保持高 Alpha（255）以保留高光，
-     有干灰尘/泥浆覆盖的区域同步压低 Alpha 值，使其呈哑光磨砂感。
-4. 导出 4096x4096 的 BC3/DXT5 DDS（开启 Generate Mipmaps）与 256x64 修理厂 UI 预览图标 DDS。
-5. 自动检测本地 DDS 工具（texconv.exe、nvcompress、magick/ImageMagick、Wand），
-   若缺少工具，则保留合成 PNG 并在终端打印清晰的安装/下载指引。
+精细化改进要点（严格对齐 template_vnl2025_860.png 真实 UV 岛）：
+  1. 彻底消除旧版硬切矩形色块，全部按真实 UV 岛柔和羽化；
+  2. 精细刻画「后视镜上方的车门框房檐 / 挡雨檐（Door & Mirror Brow Overhang）」窝风积灰与重力滴水痕；
+  3. 补齐风挡上方车顶前檐（Sunvisor / Roof Brow）、高顶导流折线凹槽、左右后视镜外壳迎风面虫渍/盐雾；
+  4. 高频多尺度微砂砾颗粒与切线细密甩泥点，告别大号椭圆卡通泥斑；
+  5. 冬季版在同套精细 UV 结构上转为北美冬季撒盐公路的灰白盐霜膜 + 深色湿雪泥 + 下沿薄残雪边。
 """
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import subprocess
 import sys
@@ -29,350 +26,344 @@ BUILD_DIR = PROJECT_ROOT / "build"
 TEMP_DIR = BUILD_DIR / "_temp"
 
 BASE_COLOR_PATH = ASSETS_DIR / "base_color.png"
-DIRT_MASTER_PATH = ASSETS_DIR / "dirt_master.png"
-SIDESKIRT_DIRT_MASTER_PATH = ASSETS_DIR / "sideskirt_dirt_master.png"
+DIRT_MASTER_STD = ASSETS_DIR / "dirt_master.png"
+SKIRT_MASTER_STD = ASSETS_DIR / "sideskirt_dirt_master.png"
+DIRT_MASTER_WIN = ASSETS_DIR / "dirt_master_winter.png"
+SKIRT_MASTER_WIN = ASSETS_DIR / "sideskirt_dirt_master_winter.png"
 
 TEXTURE_SIZE = (4096, 4096)
 SIDESKIRT_SIZE = (2048, 2048)
 ICON_SIZE = (256, 64)
 
-# 三个污渍档位：名称后缀 -> (合成强度系数, 最大 Alpha 压低幅度, UI 说明标签)
 DIRT_TIERS: Dict[str, Tuple[float, float, str]] = {
-    "30": (0.30, 0.45, "30% Light Rain & Dust"),
-    "60": (0.60, 0.72, "60% Medium Dry Dust & Mud"),
-    "100": (1.00, 0.86, "100% Heavy Mud Road"),
+    "30": (0.32, 0.46, "30% Light Rain & Dust"),
+    "60": (0.62, 0.74, "60% Medium Dry Dust & Mud"),
+    "100": (1.00, 0.88, "100% Heavy Mud Road"),
 }
 
-# DDS 工具缺失时输出的安装指引
-DDS_INSTALL_GUIDE = """
-[提示] 未检测到可用的 BC3/DXT5 DDS 转换工具！
-已生成中间 PNG 文件至 build/_temp/，如需导出游戏可直接读取的 BC3/DXT5 DDS（含 Mipmaps），请安装以下任一工具并加入 PATH：
-
-  方案 A（推荐，Windows 原生最快最稳）: DirectXTex texconv.exe
-    1. 下载地址: https://github.com/microsoft/DirectXTex/releases
-    2. 将 texconv.exe 放入系统 PATH 目录（如 C:\\Tools\\）或放到本项目 tools\\ 目录。
-
-  方案 B: NVIDIA Texture Tools (nvcompress)
-    1. 下载地址: https://developer.nvidia.com/texture-tools-exporter
-    2. 安装后将 nvcompress.exe 所在目录加入 PATH。
-
-  方案 C: ImageMagick (magick 命令)
-    1. Winget 安装: winget install ImageMagick.ImageMagick
-    2. 或下载: https://imagemagick.org/script/download.php
-
-  方案 D: Python Wand (依赖 ImageMagick 动态库)
-    pip install Wand
-""".strip()
+WINTER_TIERS: Dict[str, Tuple[float, float, str]] = {
+    "30": (0.34, 0.48, "30% Light Winter Salt & Frost"),
+    "60": (0.64, 0.76, "60% Medium Road Salt & Slush"),
+    "100": (1.00, 0.90, "100% Heavy Winter Highway Slush"),
+}
 
 
 def _require_imaging_deps():
-    try:
-        import numpy as np
-        from PIL import Image, ImageDraw, ImageFilter
-        return np, Image, ImageDraw, ImageFilter
-    except ImportError as exc:
-        print(
-            f"[错误] 缺少必要的 Python 图像处理库: {exc}\n"
-            "请运行以下命令安装:\n"
-            "    pip install Pillow numpy",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    return np, Image, ImageDraw, ImageFilter
 
 
 def detect_dds_tool() -> Optional[str]:
-    """检测本地可用的 BC3/DXT5 DDS 转换工具。"""
     local_texconv = PROJECT_ROOT / "tools" / "texconv.exe"
     if local_texconv.is_file():
         return str(local_texconv)
-
     for candidate in ("texconv.exe", "texconv", "nvcompress.exe", "nvcompress", "magick.exe", "magick"):
         found = shutil.which(candidate)
         if found:
             return found
-
-    try:
-        import wand.image  # noqa: F401
-        return "wand"
-    except ImportError:
-        pass
-
     return None
 
 
+def _fbm(np, Image, h: int, w: int, seed: int, grids: Tuple[Tuple[int, float], ...]):
+    rng = np.random.default_rng(seed)
+    acc = np.zeros((h, w), dtype=np.float32)
+    tw = 0.0
+    for g, wt in grids:
+        arr = rng.random((max(2, g), max(2, g)), dtype=np.float32)
+        im = Image.fromarray((arr * 255.0).astype(np.uint8), "L").resize((w, h), Image.Resampling.BICUBIC)
+        acc += (np.asarray(im, dtype=np.float32) / 255.0) * wt
+        tw += wt
+    acc /= max(1e-6, tw)
+    lo, hi = float(acc.min()), float(acc.max())
+    return (acc - lo) / max(1e-6, hi - lo)
+
+
+def _max_all(np, *arrs):
+    out = arrs[0]
+    for a in arrs[1:]:
+        out = np.maximum(out, a)
+    return out
+
+
+def _soft_box(np, xn, yn, x0: float, x1: float, y0: float, y1: float, fx: float = 0.015, fy: float = 0.015):
+    """四周带平滑余弦/线性羽化的 UV 岛遮罩，彻底消除硬切矩形边！"""
+    mx = np.clip((xn - x0) / max(1e-5, fx), 0.0, 1.0) * np.clip((x1 - xn) / max(1e-5, fx), 0.0, 1.0)
+    my = np.clip((yn - y0) / max(1e-5, fy), 0.0, 1.0) * np.clip((y1 - yn) / max(1e-5, fy), 0.0, 1.0)
+    return mx * my
+
+
 def generate_default_base_color(path: Path) -> None:
-    """生成 4096x4096 纯白底色图。"""
     _, Image, _, _ = _require_imaging_deps()
     path.parent.mkdir(parents=True, exist_ok=True)
-    img = Image.new("RGBA", TEXTURE_SIZE, (245, 245, 245, 255))
-    img.save(path, "PNG")
-    print(f"[初始化] 未找到 base_color.png，已生成默认纯白底图: {path}")
+    Image.new("RGBA", TEXTURE_SIZE, (245, 245, 245, 255)).save(path, "PNG")
 
 
-def generate_placeholder_dirt_master(path: Path) -> None:
+def generate_refined_dirt_master(path: Path, edition: str = "standard") -> None:
     """
-    生成按真实 2025 Volvo VNL 860 UV（Cabin A (860).png）精准对齐的 4096x4096 RGBA 透明底污渍主图：
-    - 上半侧车身 (y: 0.00~0.36，UV 倒置：车底在 y=0.01，车顶在 y=0.36)
-    - 下半侧车身 (y: 0.64~1.00，UV 正置：车顶在 y=0.64，车底在 y=0.99)
-    - 车头引擎盖与鼻锥下缘 (x: 0.00~0.21, y: 0.36~0.64)
-    - 车顶 (x: 0.25~0.61, y: 0.37~0.63，仅轻度浮灰)
-    - 后部导流板/尾墙 (x: 0.63~0.94)
-    包含：前轮眉切线发散泥点飞溅、前保险杠/鼻锥与下裙灰雾、车门缝隙纵向水痕、后墙涡流扬尘。
+    按 template_vnl2025_860.png 精确 UV 岛生成精细化 4096x4096 车身污渍主图：
+      - 重点强化：后视镜上方车门框房檐（挡雨檐斜边+横边）窝风积灰与滴水痕、
+        风挡上方车顶前檐积灰、后视镜壳迎风面污渍、高顶导流折线凹槽积灰、下裙与轮眉细砂砾飞溅。
+      - edition="winter"：北美冬季公路灰白盐霜 + 深色融雪泥浆 + 下裙/轮眉/前唇薄残雪结晶。
     """
     np, Image, ImageDraw, ImageFilter = _require_imaging_deps()
     path.parent.mkdir(parents=True, exist_ok=True)
+    is_winter = edition == "winter"
 
     w, h = TEXTURE_SIZE
-    rng = np.random.default_rng(20250860)
+    rng = np.random.default_rng(20258601 if not is_winter else 20258609)
 
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    yn = yy / float(h)
-    xn = xx / float(w)
+    yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
 
-    # 低频自然扰动
-    wave = (
-        0.50
-        + 0.22 * np.sin(xn * 22.0 + 0.6)
-        + 0.16 * np.sin(xn * 49.0 - 1.1)
-        + 0.12 * np.cos(yn * 37.0 + xn * 29.0)
+    mottle = _fbm(np, Image, h, w, 9101, ((10, 0.35), (30, 0.35), (90, 0.30)))
+    fine_grit = _fbm(np, Image, h, w, 9102, ((80, 0.40), (220, 0.35), (520, 0.25)))
+    micro = rng.random((h // 2, w // 2), dtype=np.float32) ** 1.5
+    micro = np.asarray(
+        Image.fromarray((micro * 255).astype(np.uint8), "L").resize((w, h), Image.Resampling.BILINEAR),
+        dtype=np.float32,
+    ) / 255.0
+    gran = 0.45 + 0.55 * mottle * (0.55 + 0.75 * fine_grit)
+
+    def build_cab_side(y_local, side_mask):
+        """
+        y_local: 0.0 = 驾驶室侧壁最底边（门槛/侧裙上方）, 1.0 = 高顶最高脊线
+        xn:      0.246 = A柱前端, 0.378 = 车门后缝(B柱), 0.609 = 卧铺尾端
+        """
+        # 1) 下部道路扬尘与盐雾渐变 (y_local: 0.0 -> 0.52)
+        lower_spray = (np.clip((0.50 - y_local) / 0.50, 0.0, 1.0) ** 1.55) * 0.86
+
+        # 2) 后视镜上方的车门框房檐 / 挡雨檐积灰（重点精细化区域！）
+        # 车窗上檐在 xn: 0.255..0.382 之间：前段 (0.255..0.290) 随 A 柱斜向下至 y_local≈0.38，后段水平在 y_local≈0.61
+        y_eave = 0.615 - np.clip((0.292 - xx) * 5.8, 0.0, 0.24)
+        eave_x_mask = np.clip((xx - 0.248) / 0.012, 0.0, 1.0) * np.clip((0.392 - xx) / 0.014, 0.0, 1.0)
+        # 紧贴房檐折边上下 2.5% 宽度内的窝风积灰带（雨水冲不到、车顶脏水在此挂边）
+        eave_band = np.exp(-(((y_local - y_eave) / 0.028) ** 2)) * eave_x_mask * 0.52
+
+        # 3) 后视镜支架底座后下方 (xn ≈ 0.258..0.295, y_local ≈ 0.16..0.42) 涡流灰影
+        mirror_mount_wake = (
+            np.exp(-(((xx - 0.276) / 0.026) ** 2 + ((y_local - 0.29) / 0.13) ** 2)) * 0.48
+        )
+
+        # 4) 860 高顶两条标志性横向空气动力学导流凹槽折线 (y_local ≈ 0.68 与 0.83) 窝灰
+        crease_1 = np.exp(-(((y_local - 0.685) / 0.022) ** 2)) * np.clip((xx - 0.27) / 0.05, 0.0, 1.0) * 0.26
+        crease_2 = np.exp(-(((y_local - 0.835) / 0.024) ** 2)) * np.clip((xx - 0.30) / 0.06, 0.0, 1.0) * 0.22
+        roof_rim = np.exp(-(((y_local - 0.965) / 0.030) ** 2)) * 0.24
+
+        return side_mask * _max_all(np, lower_spray, eave_band, mirror_mount_wake, crease_1, crease_2, roof_rim)
+
+    # 上半侧车身 (UV 倒置: yn=0.012 为底, yn=0.358 为顶)
+    top_mask = _soft_box(np, xx, yy, 0.244, 0.610, 0.010, 0.358, fx=0.012, fy=0.010)
+    y_loc_top = np.clip((yy - 0.012) / 0.346, 0.0, 1.0)
+    cab_top = build_cab_side(y_loc_top, top_mask)
+
+    # 下半侧车身 (UV 正置: yn=0.988 为底, yn=0.642 为顶)
+    bot_mask = _soft_box(np, xx, yy, 0.244, 0.610, 0.642, 0.990, fx=0.012, fy=0.010)
+    y_loc_bot = np.clip((0.988 - yy) / 0.346, 0.0, 1.0)
+    cab_bot = build_cab_side(y_loc_bot, bot_mask)
+
+    # 前保险杠与翼子板轮眉（按真实 UV 岛柔和贴合，无硬边！）
+    bumper_top = _soft_box(np, xx, yy, 0.006, 0.242, 0.008, 0.155, 0.012, 0.015) * (0.55 + 0.38 * np.clip((0.18 - xx) / 0.18, 0.0, 1.0))
+    bumper_bot = _soft_box(np, xx, yy, 0.006, 0.242, 0.845, 0.992, 0.012, 0.015) * (0.55 + 0.38 * np.clip((0.18 - xx) / 0.18, 0.0, 1.0))
+
+    fender_top = _soft_box(np, xx, yy, 0.005, 0.268, 0.155, 0.268, 0.015, 0.018) * np.exp(-(((xx - 0.145) / 0.13) ** 2)) * 0.86
+    fender_bot = _soft_box(np, xx, yy, 0.005, 0.268, 0.732, 0.845, 0.015, 0.018) * np.exp(-(((xx - 0.145) / 0.13) ** 2)) * 0.86
+
+    # 门槛踏板饰条（柔和羽化限制在饰条岛内，彻底消除旧版大硬块！）
+    step_top = _soft_box(np, xx, yy, 0.010, 0.302, 0.292, 0.334, 0.018, 0.010) * 0.68
+    step_bot = _soft_box(np, xx, yy, 0.010, 0.302, 0.666, 0.708, 0.018, 0.010) * 0.68
+
+    # 左右主后视镜外壳（xn: 0.006..0.052, yn: 0.338..0.416 & 0.584..0.662）迎风虫渍/盐灰与下沿积垢
+    mir_top = _soft_box(np, xx, yy, 0.006, 0.054, 0.338, 0.416, 0.006, 0.010) * (0.52 + 0.30 * fine_grit)
+    mir_bot = _soft_box(np, xx, yy, 0.006, 0.054, 0.584, 0.662, 0.006, 0.010) * (0.52 + 0.30 * fine_grit)
+
+    # 引擎盖鼻锥迎风面 (xn: 0.008..0.200, yn: 0.375..0.625)
+    hood_mask = _soft_box(np, xx, yy, 0.008, 0.202, 0.375, 0.625, 0.012, 0.018)
+    hood_grad = (np.clip((0.185 - xx) / 0.185, 0.0, 1.0) ** 1.45) * (0.72 + 0.28 * np.sin(yy * 170.0))
+    hood_dust = hood_mask * hood_grad * 0.76
+
+    # 风挡正上方车顶前檐 / 遮阳眉凹槽 ("风挡上方房檐", xn: 0.246..0.286, yn: 0.390..0.610)
+    visor_brow = _soft_box(np, xx, yy, 0.246, 0.286, 0.390, 0.610, 0.006, 0.014) * (0.48 + 0.32 * fine_grit)
+
+    # 车顶中央轻浮灰 (xn: 0.282..0.608, yn: 0.375..0.625)
+    roof_mask = _soft_box(np, xx, yy, 0.282, 0.608, 0.375, 0.625, 0.018, 0.018)
+    roof_edge_boost = np.exp(-(((np.minimum(yy - 0.375, 0.625 - yy)) / 0.035) ** 2)) * 0.18
+    roof_dust = roof_mask * (0.07 + roof_edge_boost)
+
+    # 卧铺后墙负压涡流积灰 (xn: 0.645..0.915, yn: 0.615..0.978) 与导流侧翼 (xn: 0.630..0.935, yn: 0.020..0.385)
+    rear_mask = _soft_box(np, xx, yy, 0.645, 0.915, 0.615, 0.978, 0.018, 0.018)
+    rear_dust = rear_mask * (0.20 + 0.72 * (np.clip((yy - 0.66) / 0.31, 0.0, 1.0) ** 1.30))
+
+    ext_mask = _soft_box(np, xx, yy, 0.630, 0.935, 0.020, 0.385, 0.015, 0.015)
+    ext_dust = ext_mask * (0.18 + 0.66 * (np.clip((yy - 0.14) / 0.24, 0.0, 1.0) ** 1.35))
+
+    combined = _max_all(
+        np,
+        cab_top, cab_bot,
+        bumper_top, bumper_bot,
+        fender_top, fender_bot,
+        step_top, step_bot,
+        mir_top, mir_bot,
+        hood_dust, visor_brow, roof_dust,
+        rear_dust, ext_dust,
     )
+    dust_alpha = np.clip(combined * gran * (0.72 + 0.48 * micro), 0.0, 0.93)
 
-    # 细腻浮灰颗粒噪声
-    grain = rng.uniform(0.0, 1.0, (h // 4, w // 4)).astype(np.float32)
-    grain_img = Image.fromarray((grain * 255).astype(np.uint8)).resize((w, h), Image.Resampling.BILINEAR)
-    grain_arr = np.asarray(grain_img, dtype=np.float32) / 255.0
-
-    # 1) 驾驶室/卧铺两侧下部扬尘渐变（严格区分 UV 上下翻转）
-    # 上半侧（y: 0.00~0.36，车底在 y=0.00）
-    top_side_mask = ((xn >= 0.23) & (xn <= 0.62) & (yn <= 0.36)).astype(np.float32)
-    top_bottom_grad = np.clip((0.23 - yn) / 0.23, 0.0, 1.0) ** 1.45
-    top_side_dust = top_side_mask * top_bottom_grad * 0.84
-
-    # 下半侧（y: 0.64~1.00，车底在 y=1.00）
-    bot_side_mask = ((xn >= 0.23) & (xn <= 0.62) & (yn >= 0.64)).astype(np.float32)
-    bot_bottom_grad = np.clip((yn - 0.77) / 0.23, 0.0, 1.0) ** 1.45
-    bot_side_dust = bot_side_mask * bot_bottom_grad * 0.84
-
-    # 2) 前翼子板与下裙灰雾（近轮眉最厚）
-    fender_top = np.exp(-(((xn - 0.16) / 0.17) ** 2 + ((yn - 0.045) / 0.115) ** 2)) * 0.88
-    fender_bot = np.exp(-(((xn - 0.16) / 0.17) ** 2 + ((yn - 0.955) / 0.115) ** 2)) * 0.88
-    # 下缘细长裙边条
-    skirt_strip_top = ((xn <= 0.32) & (yn >= 0.28) & (yn <= 0.36)).astype(np.float32) * 0.64
-    skirt_strip_bot = ((xn <= 0.32) & (yn >= 0.64) & (yn <= 0.72)).astype(np.float32) * 0.64
-
-    # 3) 车头鼻锥/前格栅/引擎盖前端灰雾 + 顺气流纵向细拖尾
-    nose_mask = ((xn <= 0.22) & (yn >= 0.36) & (yn <= 0.64)).astype(np.float32)
-    nose_grad = np.clip((0.19 - xn) / 0.19, 0.0, 1.0) ** 1.38
-    hood_streak_mod = 0.72 + 0.28 * np.sin(yn * 185.0 + 0.4) * np.cos(yn * 77.0)
-    nose_dust = nose_mask * nose_grad * hood_streak_mod * 0.78
-
-    # 4) 车顶极轻度浮灰（高速气流冲刷，保留清漆高光）
-    roof_mask = ((xn >= 0.25) & (xn <= 0.61) & (yn >= 0.37) & (yn <= 0.63)).astype(np.float32)
-    roof_dust = roof_mask * (0.06 + 0.05 * wave)
-
-    # 5) 右下卧铺后墙负压涡流污渍（底部 y=0.88~0.98 最重）
-    rear_mask = ((xn >= 0.63) & (xn <= 0.93) & (yn >= 0.61) & (yn <= 0.98)).astype(np.float32)
-    rear_grad = np.clip((yn - 0.68) / 0.30, 0.0, 1.0) ** 1.35
-    rear_dust = rear_mask * rear_grad * 0.88
-
-    # 6) 右上垂直导流延伸板（底部 y=0.25~0.39 较重）
-    ext_mask = ((xn >= 0.63) & (xn <= 0.94) & (yn >= 0.01) & (yn <= 0.39)).astype(np.float32)
-    ext_grad = np.clip((yn - 0.18) / 0.21, 0.0, 1.0) ** 1.40
-    ext_dust = ext_mask * ext_grad * 0.82
-
-    combined = np.maximum.reduce([
-        top_side_dust,
-        bot_side_dust,
-        fender_top,
-        fender_bot,
-        skirt_strip_top,
-        skirt_strip_bot,
-        nose_dust,
-        roof_dust,
-        rear_dust,
-        ext_dust,
-    ])
-    dust_alpha = np.clip(combined * (0.52 + 0.48 * wave) * (0.68 + 0.52 * grain_arr), 0.0, 0.94)
-
-    # 基础干灰泥色 (北美高速干土与雨泥暖灰褐)
     rgb = np.zeros((h, w, 3), dtype=np.float32)
-    rgb[..., 0] = 114.0 + 26.0 * grain_arr  # R
-    rgb[..., 1] = 101.0 + 22.0 * grain_arr  # G
-    rgb[..., 2] = 84.0 + 18.0 * grain_arr   # B
+    if not is_winter:
+        # 原版：写实干砂尘 + 深灰褐路泥颗粒混合
+        rgb[..., 0] = 108.0 + 42.0 * fine_grit + 16.0 * (micro > 0.7)
+        rgb[..., 1] = 97.0 + 38.0 * fine_grit + 14.0 * (micro > 0.7)
+        rgb[..., 2] = 82.0 + 32.0 * fine_grit + 12.0 * (micro > 0.7)
+    else:
+        # 冬季版：北美冬季撒盐公路灰白盐霜 (Road-Salt Brine) + 冷湿沥青泥 + 轮眉下沿薄雪霜
+        salt_factor = np.clip(0.35 + 0.65 * fine_grit, 0.0, 1.0)
+        rgb[..., 0] = 112.0 + 78.0 * salt_factor + 26.0 * (micro > 0.76)
+        rgb[..., 1] = 116.0 + 80.0 * salt_factor + 28.0 * (micro > 0.76)
+        rgb[..., 2] = 122.0 + 82.0 * salt_factor + 30.0 * (micro > 0.76)
+        # 在门槛底沿、前保险杠底沿与房檐上沿叠加微量冷白薄残雪边（克制不夸张）
+        snow_rim = (
+            cab_top * np.clip((0.08 - y_loc_top) / 0.08, 0.0, 1.0)
+            + cab_bot * np.clip((0.08 - y_loc_bot) / 0.08, 0.0, 1.0)
+            + (fender_top + fender_bot) * 0.45
+            + visor_brow * 0.55
+        ) * (0.4 + 0.8 * (micro > 0.58))
+        snow_w = np.clip(snow_rim * 0.65, 0.0, 0.72)[..., None]
+        rgb = rgb * (1.0 - snow_w) + np.array([218.0, 224.0, 232.0], dtype=np.float32) * snow_w
+        dust_alpha = np.clip(dust_alpha + snow_rim * 0.22, 0.0, 0.95)
 
     base_rgba = np.zeros((h, w, 4), dtype=np.uint8)
     base_rgba[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
     base_rgba[..., 3] = np.clip(dust_alpha * 255.0, 0, 255).astype(np.uint8)
     canvas = Image.fromarray(base_rgba)
 
-    # 图层 2：前轮眉切线方向向后上方发散的泥点飞溅（双层：近轮湿深泥 + 远端细干点）
-    splatter_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(splatter_layer)
+    # 细颗粒飞溅与精细门缝/后视镜房檐重力滴水痕（告别粗硬竖线与大圆饼！）
+    detail_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(detail_layer)
 
-    wheel_configs = [
-        # (起始x, 起始y, 车后方dx符号, 车上方dy符号)
-        (int(w * 0.24), int(h * 0.045), 1, 1),   # 上半侧前轮后甩
-        (int(w * 0.16), int(h * 0.145), 1, -1),  # 上半侧翼子板轮眉
-        (int(w * 0.24), int(h * 0.955), 1, -1),  # 下半侧前轮后甩
-        (int(w * 0.16), int(h * 0.855), 1, 1),   # 下半侧翼子板轮眉
+    # 1) 前轮眉切线高频细泥点/雪泥粒（半径严格控制在 1~4px）
+    wheel_origins = [
+        (w * 0.235, h * 0.042, 1, 1),
+        (w * 0.165, h * 0.165, 1, -1),
+        (w * 0.235, h * 0.958, 1, -1),
+        (w * 0.165, h * 0.835, 1, 1),
     ]
-    for ox, oy, dir_x, dir_y in wheel_configs:
-        for _ in range(780):
-            dist = float(rng.exponential(scale=w * 0.082))
-            angle_deg = float(rng.normal(loc=18.5, scale=10.5))
-            angle = np.deg2rad(angle_deg)
-            px = int(ox + dir_x * np.cos(angle) * dist)
-            py = int(oy + dir_y * np.sin(angle) * dist)
+    for ox, oy, dx, dy in wheel_origins:
+        for _ in range(1400):
+            dist = float(rng.exponential(scale=w * 0.072))
+            ang = np.deg2rad(float(rng.normal(19.0, 11.0)))
+            px = ox + dx * np.cos(ang) * dist
+            py = oy + dy * np.sin(ang) * dist
             if 0 <= px < w and 0 <= py < h:
-                near_factor = max(0.28, 1.0 - dist / (w * 0.28))
-                radius = max(1, int(rng.exponential(scale=5.4) * near_factor))
-                # 近轮眉更偏深湿泥色，远端更偏浅干灰泥色
-                mud_r = int(rng.integers(54, 96) + (1.0 - near_factor) * 28)
-                mud_g = int(rng.integers(45, 82) + (1.0 - near_factor) * 25)
-                mud_b = int(rng.integers(34, 64) + (1.0 - near_factor) * 22)
-                alpha = int(np.clip(rng.integers(140, 244) * near_factor, 32, 245))
-                elong = float(rng.uniform(1.0, 2.7))
-                rx = max(1, int(radius * elong))
-                ry = max(1, radius)
-                draw.ellipse((px - rx, py - ry, px + rx, py + ry), fill=(mud_r, mud_g, mud_b, alpha))
+                nf = max(0.25, 1.0 - dist / (w * 0.26))
+                r = float(rng.uniform(0.8, 3.2)) * nf + 0.6
+                if not is_winter:
+                    c = (int(rng.integers(62, 108)), int(rng.integers(54, 94)), int(rng.integers(42, 76)), int(rng.integers(90, 210) * nf))
+                else:
+                    # 冬季：半数深色湿雪泥点 + 半数灰白盐霜结晶点
+                    if rng.random() < 0.45:
+                        c = (int(rng.integers(190, 228)), int(rng.integers(196, 232)), int(rng.integers(204, 238)), int(rng.integers(95, 205) * nf))
+                    else:
+                        c = (int(rng.integers(68, 104)), int(rng.integers(70, 106)), int(rng.integers(74, 110)), int(rng.integers(95, 210) * nf))
+                draw.ellipse((px - r * 1.5, py - r, px + r * 1.5, py + r), fill=c)
 
-    # 图层 2b：车头鼻锥与前格栅细碎虫渍（仅迎风面 x < 0.095, y: 0.38~0.62）
-    for _ in range(360):
-        px = int(rng.uniform(w * 0.008, w * 0.095))
-        py = int(rng.uniform(h * 0.39, h * 0.61))
-        radius = int(rng.integers(1, 3))
-        col = (int(rng.integers(42, 68)), int(rng.integers(38, 60)), int(rng.integers(28, 46)), int(rng.integers(90, 175)))
-        draw.ellipse((px - radius, py - radius, px + radius, py + radius), fill=col)
+    # 2) 后视镜底座、车门上房檐前角、B柱门缝与行李舱门柔和弯曲水痕（分段微曲细线）
+    drip_x_list = [0.260, 0.278, 0.378, 0.495, 0.588]
+    streak_col = (78, 72, 62) if not is_winter else (92, 96, 102)
+    for sx_norm in drip_x_list:
+        sx = w * sx_norm
+        for _ in range(14):
+            # 下半侧（正置：向下即 +y）
+            x0 = sx + rng.normal(0, 6.0)
+            y0 = rng.uniform(h * 0.775, h * 0.885)
+            length = rng.uniform(h * 0.05, h * 0.14)
+            ym = y0 + length * 0.5
+            xm = x0 + rng.normal(0, 1.8)
+            a = int(rng.integers(45, 115))
+            lw = int(rng.integers(1, 3))
+            draw.line([(x0, y0), (xm, ym), (xm + rng.normal(0, 1.5), min(h - 4, y0 + length))], fill=(*streak_col, a), width=lw)
 
-    splatter_layer = splatter_layer.filter(ImageFilter.GaussianBlur(radius=1.0))
-    canvas = Image.alpha_composite(canvas, splatter_layer)
+            # 上半侧（倒置：向下即 -y）
+            x1 = sx + rng.normal(0, 6.0)
+            y1 = rng.uniform(h * 0.115, h * 0.225)
+            ym1 = y1 - length * 0.5
+            xm1 = x1 + rng.normal(0, 1.8)
+            draw.line([(x1, y1), (xm1, ym1), (xm1 + rng.normal(0, 1.5), max(4, y1 - length))], fill=(*streak_col, a), width=lw)
 
-    # 图层 3：后视镜底座、门把手、车门缝隙与卧铺行李舱门纵向雨痕（严格顺应真实重力方向）
-    streak_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    sdraw = ImageDraw.Draw(streak_layer)
-    seam_x_positions = [int(w * 0.265), int(w * 0.328), int(w * 0.378), int(w * 0.495), int(w * 0.585)]
-    for sx in seam_x_positions:
-        # 上半侧（重力方向：从 y 较大 往下流到 y 较小）
-        for _ in range(18):
-            x = sx + int(rng.normal(0, 9))
-            y_start = int(rng.uniform(h * 0.12, h * 0.24))
-            y_end = int(max(h * 0.008, y_start - rng.uniform(h * 0.08, h * 0.21)))
-            sdraw.line((x, y_start, x + int(rng.normal(0, 2)), y_end),
-                       fill=(86, 78, 68, int(rng.integers(68, 152))),
-                       width=int(rng.integers(2, 6)))
-        # 下半侧（重力方向：从 y 较小 往下流到 y 较大）
-        for _ in range(18):
-            x = sx + int(rng.normal(0, 9))
-            y_start = int(rng.uniform(h * 0.76, h * 0.88))
-            y_end = int(min(h * 0.992, y_start + rng.uniform(h * 0.08, h * 0.21)))
-            sdraw.line((x, y_start, x + int(rng.normal(0, 2)), y_end),
-                       fill=(86, 78, 68, int(rng.integers(68, 152))),
-                       width=int(rng.integers(2, 6)))
-
-    # 图层 3b：卧铺后墙顶部向下冲刷的冷凝水/雨痕
-    for _ in range(42):
-        x = int(rng.uniform(w * 0.65, w * 0.91))
-        y_start = int(rng.uniform(h * 0.64, h * 0.78))
-        y_end = int(min(h * 0.97, y_start + rng.uniform(h * 0.10, h * 0.24)))
-        sdraw.line((x, y_start, x + int(rng.normal(0, 2)), y_end),
-                   fill=(88, 80, 70, int(rng.integers(55, 130))),
-                   width=int(rng.integers(2, 5)))
-
-    streak_layer = streak_layer.filter(ImageFilter.GaussianBlur(radius=2.2))
-    canvas = Image.alpha_composite(canvas, streak_layer)
-
+    detail_layer = detail_layer.filter(ImageFilter.GaussianBlur(radius=1.15))
+    canvas = Image.alpha_composite(canvas, detail_layer)
     canvas.save(path, "PNG")
-    print(f"[初始化] 已生成按 2025 VNL 860 真实 UV 对齐的高精污渍主图: {path}")
+    print(f"[OK] 已生成精细化 860 车身污渍主图 ({edition}): {path}")
 
 
-def generate_placeholder_sideskirt_dirt_master(path: Path) -> None:
-    """
-    生成适配 2025 VNL 860/840 侧裙 UV（Sideskirts (Cabin A & B).png）的 2048x2048 RGBA 污渍主图。
-    四条主侧裙板沿 y=0.50 镜像对称分布，两端均临近车轮，底部贴近地面，受全段道路扬尘与两端泥点飞溅影响。
-    """
+def generate_refined_sideskirt_master(path: Path, edition: str = "standard") -> None:
     np, Image, ImageDraw, ImageFilter = _require_imaging_deps()
     path.parent.mkdir(parents=True, exist_ok=True)
+    is_winter = edition == "winter"
 
     w, h = SIDESKIRT_SIZE
-    rng = np.random.default_rng(20250861)
+    rng = np.random.default_rng(20258611 if not is_winter else 20258619)
+    yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
 
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    yn = yy / float(h)
-    xn = xx / float(w)
+    mottle = _fbm(np, Image, h, w, 9201, ((8, 0.4), (28, 0.35), (84, 0.25)))
+    fine = _fbm(np, Image, h, w, 9202, ((64, 0.5), (180, 0.5)))
 
-    wave = (
-        0.52
-        + 0.24 * np.sin(xn * 19.0 + 0.3)
-        + 0.14 * np.sin(xn * 43.0 - 0.8)
-        + 0.10 * np.cos(yn * 29.0)
-    )
-    grain = rng.uniform(0.0, 1.0, (h // 4, w // 4)).astype(np.float32)
-    grain_img = Image.fromarray((grain * 255).astype(np.uint8)).resize((w, h), Image.Resampling.BILINEAR)
-    grain_arr = np.asarray(grain_img, dtype=np.float32) / 255.0
-
-    # 覆盖四条主侧裙区域（x: 0.04~0.88, y: 0.16~0.84），下缘（贴地边）更重
-    panel_x = ((xn >= 0.03) & (xn <= 0.89)).astype(np.float32)
-    # 沿各板下缘平滑加重（y≈0.33, y≈0.49, y≈0.51, y≈0.67 均为侧裙贴地直线边）
+    panel = _soft_box(np, xx, yy, 0.030, 0.890, 0.160, 0.840, 0.016, 0.016)
     edge_dist = np.minimum.reduce([
-        np.abs(yn - 0.33),
-        np.abs(yn - 0.495),
-        np.abs(yn - 0.505),
-        np.abs(yn - 0.67),
+        np.abs(yy - 0.33),
+        np.abs(yy - 0.495),
+        np.abs(yy - 0.505),
+        np.abs(yy - 0.67),
     ])
     spray = np.clip(1.0 - edge_dist / 0.14, 0.0, 1.0) ** 1.25
-    # 侧裙两端（前轮后甩与后轮前扬）额外加重
-    end_boost = np.maximum(
-        np.exp(-((xn - 0.12) / 0.14) ** 2),
-        np.exp(-((xn - 0.72) / 0.16) ** 2),
-    ) * 0.38
-    panel_y = ((yn >= 0.16) & (yn <= 0.84)).astype(np.float32)
+    end_boost = np.maximum(np.exp(-((xx - 0.12) / 0.14) ** 2), np.exp(-((xx - 0.72) / 0.16) ** 2)) * 0.40
+    cap_mask = _soft_box(np, xx, yy, 0.760, 0.960, 0.270, 0.730, 0.015, 0.015)
 
-    dust_alpha = np.clip(panel_x * panel_y * (spray * 0.78 + end_boost) * (0.58 + 0.42 * wave) * (0.68 + 0.52 * grain_arr), 0.0, 0.94)
-
-    # 端盖/内侧小件（x: 0.77~0.96, y: 0.27~0.73）轻度扬尘
-    cap_mask = ((xn >= 0.76) & (xn <= 0.96) & (yn >= 0.27) & (yn <= 0.73)).astype(np.float32)
-    dust_alpha = np.maximum(dust_alpha, cap_mask * 0.48 * grain_arr)
+    dust_alpha = np.clip(
+        np.maximum(panel * (spray * 0.80 + end_boost), cap_mask * 0.48) * (0.48 + 0.52 * mottle) * (0.65 + 0.55 * fine),
+        0.0,
+        0.94,
+    )
 
     rgba = np.zeros((h, w, 4), dtype=np.uint8)
-    rgba[..., 0] = np.clip(108.0 + 26.0 * grain_arr, 0, 255).astype(np.uint8)
-    rgba[..., 1] = np.clip(95.0 + 22.0 * grain_arr, 0, 255).astype(np.uint8)
-    rgba[..., 2] = np.clip(78.0 + 18.0 * grain_arr, 0, 255).astype(np.uint8)
+    if not is_winter:
+        rgba[..., 0] = np.clip(106.0 + 38.0 * fine, 0, 255).astype(np.uint8)
+        rgba[..., 1] = np.clip(95.0 + 34.0 * fine, 0, 255).astype(np.uint8)
+        rgba[..., 2] = np.clip(80.0 + 28.0 * fine, 0, 255).astype(np.uint8)
+    else:
+        # 冬季侧裙：融雪盐霜 + 贴地边薄雪壳
+        snow_edge = np.clip(1.0 - edge_dist / 0.032, 0.0, 1.0) * (0.4 + 0.6 * fine) * panel
+        r = 114.0 + 76.0 * fine + 45.0 * snow_edge
+        g = 118.0 + 78.0 * fine + 46.0 * snow_edge
+        b = 124.0 + 80.0 * fine + 48.0 * snow_edge
+        rgba[..., 0] = np.clip(r, 0, 255).astype(np.uint8)
+        rgba[..., 1] = np.clip(g, 0, 255).astype(np.uint8)
+        rgba[..., 2] = np.clip(b, 0, 255).astype(np.uint8)
+        dust_alpha = np.clip(dust_alpha + snow_edge * 0.24, 0.0, 0.95)
     rgba[..., 3] = np.clip(dust_alpha * 255.0, 0, 255).astype(np.uint8)
+
     canvas = Image.fromarray(rgba)
+    splat = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(splat)
+    for _ in range(1300):
+        px = float(rng.uniform(w * 0.05, w * 0.30)) if rng.random() < 0.5 else float(rng.uniform(w * 0.55, w * 0.85))
+        py = float(rng.uniform(h * 0.18, h * 0.82))
+        r = float(rng.uniform(0.8, 3.0))
+        if not is_winter:
+            c = (int(rng.integers(60, 100)), int(rng.integers(50, 86)), int(rng.integers(40, 70)), int(rng.integers(95, 200)))
+        else:
+            c = (int(rng.integers(188, 226)), int(rng.integers(194, 232)), int(rng.integers(202, 238)), int(rng.integers(95, 195)))
+        draw.ellipse((px - r * 1.6, py - r, px + r * 1.6, py + r), fill=c)
 
-    # 两端泥点飞溅 + 中心接缝纵向水痕
-    splatter = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(splatter)
-    for _ in range(1100):
-        side = rng.choice([0, 1])
-        px = int(rng.uniform(w * 0.05, w * 0.30)) if side == 0 else int(rng.uniform(w * 0.55, w * 0.85))
-        py = int(rng.uniform(h * 0.18, h * 0.82))
-        radius = int(rng.integers(1, 5))
-        col = (int(rng.integers(58, 96)), int(rng.integers(48, 82)), int(rng.integers(38, 66)), int(rng.integers(110, 220)))
-        draw.ellipse((px - radius * 2, py - radius, px + radius * 2, py + radius), fill=col)
-
-    # 中部竖向拼接缝（x ≈ 0.47）雨痕
-    for _ in range(36):
-        x = int(w * 0.47 + rng.normal(0, 6))
-        y0 = int(rng.uniform(h * 0.18, h * 0.78))
-        y1 = int(min(h * 0.83, y0 + rng.uniform(h * 0.04, h * 0.11)))
-        draw.line((x, y0, x, y1), fill=(86, 76, 66, int(rng.integers(75, 145))), width=int(rng.integers(1, 4)))
-
-    splatter = splatter.filter(ImageFilter.GaussianBlur(radius=1.1))
-    canvas = Image.alpha_composite(canvas, splatter)
+    splat = splat.filter(ImageFilter.GaussianBlur(radius=0.9))
+    canvas = Image.alpha_composite(canvas, splat)
     canvas.save(path, "PNG")
-    print(f"[初始化] 已生成按 2025 VNL 侧裙 UV 对齐的污渍主图: {path}")
+    print(f"[OK] 已生成精细化侧裙污渍主图 ({edition}): {path}")
 
 
 def composite_tier_texture(base_img, dirt_img, intensity: float, alpha_drop_strength: float, target_size: Tuple[int, int] = TEXTURE_SIZE):
-    """
-    合成指定档位的车身/侧裙涂装 RGBA 贴图：
-    - RGB：将污渍层按 intensity 叠加到底漆之上。
-    - Alpha：ATS 涂装 Alpha 控制清漆高光/哑光；
-      干净处保持 255（高光），污渍覆盖处压低 Alpha（呈现干灰哑光磨砂感）。
-    """
     np, Image, _, _ = _require_imaging_deps()
-
     base_rgba = base_img.convert("RGBA")
     if base_rgba.size != target_size:
         base_rgba = base_rgba.resize(target_size, Image.Resampling.LANCZOS)
@@ -382,221 +373,133 @@ def composite_tier_texture(base_img, dirt_img, intensity: float, alpha_drop_stre
 
     base_arr = np.asarray(base_rgba, dtype=np.float32)
     dirt_arr = np.asarray(dirt_rgba, dtype=np.float32)
-
     base_rgb = base_arr[..., :3]
     base_a = base_arr[..., 3] / 255.0
-
     dirt_rgb = dirt_arr[..., :3]
     dirt_a = np.clip((dirt_arr[..., 3] / 255.0) * intensity, 0.0, 1.0)
 
-    # RGB 标准 Alpha 混合
     out_rgb = dirt_rgb * dirt_a[..., None] + base_rgb * (1.0 - dirt_a[..., None])
-
-    # Alpha 通道：干灰覆盖处降低反光（最低保留约 0.16 避免完全无光照发死黑）
-    out_a = base_a * (1.0 - dirt_a * alpha_drop_strength)
-    out_a = np.clip(out_a, 0.16, 1.0)
+    out_a = np.clip(base_a * (1.0 - dirt_a * alpha_drop_strength), 0.16, 1.0)
 
     out_rgba = np.empty((target_size[1], target_size[0], 4), dtype=np.uint8)
     out_rgba[..., :3] = np.clip(out_rgb, 0, 255).astype(np.uint8)
     out_rgba[..., 3] = np.clip(out_a * 255.0, 0, 255).astype(np.uint8)
-
     return Image.fromarray(out_rgba, mode="RGBA")
 
 
-def create_ui_icon(tier_key: str, tier_label: str, intensity: float):
-    """生成 256x64 的修理厂 UI 预览小图（直观展示干净漆面到污渍程度的过渡）。"""
+def create_ui_icon(tier_key: str, tier_label: str, intensity: float, edition: str = "standard"):
     np, Image, ImageDraw, _ = _require_imaging_deps()
-
     w, h = ICON_SIZE
     xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
     yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
-
-    # 左上干净车漆 -> 右下污渍渐变
     grad = np.clip((xx * 0.55 + yy * 0.85 - 0.15) * intensity * 1.15, 0.0, 1.0)
 
     clean = np.array([240.0, 242.0, 245.0], dtype=np.float32)
-    dirt = np.array([106.0, 92.0, 74.0], dtype=np.float32)
+    dirt = np.array([106.0, 92.0, 74.0] if edition == "standard" else [132.0, 142.0, 156.0], dtype=np.float32)
     rgb = clean * (1.0 - grad[..., None]) + dirt * grad[..., None]
 
     rgba = np.empty((h, w, 4), dtype=np.uint8)
     rgba[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
     rgba[..., 3] = 255
-
     img = Image.fromarray(rgba, mode="RGBA")
     draw = ImageDraw.Draw(img)
-
-    # 添加少量泥点装饰
-    rng = np.random.default_rng(int(tier_key) + 100)
-    dot_count = int(20 + 95 * intensity)
-    for _ in range(dot_count):
-        px = int(rng.uniform(0, w))
-        py = int(rng.uniform(h * 0.25, h))
-        r = int(rng.integers(1, 3))
-        draw.ellipse((px - r, py - r, px + r, py + r), fill=(78, 65, 50, int(120 + 100 * intensity)))
-
-    # 边框与角标文字
     draw.rectangle((0, 0, w - 1, h - 1), outline=(45, 45, 48, 255), width=2)
-    draw.rectangle((6, 6, 178, 26), fill=(24, 24, 28, 200))
-    draw.text((12, 11), f"VNL DIRT {tier_key}%", fill=(245, 245, 245, 255))
+    draw.rectangle((6, 6, 198, 26), fill=(24, 24, 28, 205))
+    tag = "VNL WINTER" if edition == "winter" else "VNL DIRT"
+    draw.text((12, 11), f"{tag} {tier_key}%", fill=(245, 245, 245, 255))
     draw.text((12, 42), tier_label.split(" ", 1)[-1], fill=(25, 25, 28, 235))
     return img
 
 
 def convert_png_to_dds(png_path: Path, dds_path: Path, tool: str, generate_mipmaps: bool = True) -> bool:
-    """
-    将 PNG 转换为 BC3/DXT5 压缩的 DDS 文件。
-    支持 texconv.exe、nvcompress、magick (ImageMagick)、Wand。
-    """
     dds_path.parent.mkdir(parents=True, exist_ok=True)
-    tool_name = Path(tool).name.lower()
-
-    if "texconv" in tool_name:
-        mip_flag = "0" if generate_mipmaps else "1"
-        cmd = [
-            tool,
-            "-f", "BC3_UNORM",
-            "-m", mip_flag,
-            "-y",
-            "-o", str(dds_path.parent),
-            str(png_path),
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-        produced = dds_path.parent / f"{png_path.stem}.dds"
-        if res.returncode == 0 and produced.is_file():
-            if produced.resolve() != dds_path.resolve():
-                shutil.move(str(produced), str(dds_path))
-            return True
-        print(f"[警告] texconv 转换失败: {res.stderr.strip() or res.stdout.strip()}")
-        return False
-
-    if "nvcompress" in tool_name:
-        cmd = [tool, "-bc3"]
-        if not generate_mipmaps:
-            cmd.append("-nomips")
-        cmd.extend([str(png_path), str(dds_path)])
-        res = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-        if res.returncode == 0 and dds_path.is_file():
-            return True
-        print(f"[警告] nvcompress 转换失败: {res.stderr.strip() or res.stdout.strip()}")
-        return False
-
-    if "magick" in tool_name:
-        mip_setting = "dds:mipmaps=0" if not generate_mipmaps else "dds:mipmaps=fromlist"
-        cmd = [
-            tool,
-            str(png_path),
-            "-define", "dds:compression=dxt5",
-        ]
-        if generate_mipmaps:
-            cmd.extend(["-define", "dds:mipmaps=12"])
-        else:
-            cmd.extend(["-define", mip_setting])
-        cmd.append(str(dds_path))
-        res = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-        if res.returncode == 0 and dds_path.is_file():
-            return True
-        print(f"[警告] ImageMagick 转换失败: {res.stderr.strip() or res.stdout.strip()}")
-        return False
-
-    if tool == "wand":
-        try:
-            from wand.image import Image as WandImage
-            with WandImage(filename=str(png_path)) as wimg:
-                wimg.format = "dds"
-                wimg.compression = "dxt5"
-                wimg.options["dds:mipmaps"] = "12" if generate_mipmaps else "0"
-                wimg.save(filename=str(dds_path))
-            return dds_path.is_file()
-        except Exception as exc:
-            print(f"[警告] Wand 转换失败: {exc}")
-            return False
-
+    mip_flag = "0" if generate_mipmaps else "1"
+    cmd = [tool, "-f", "BC3_UNORM", "-m", mip_flag, "-y", "-o", str(dds_path.parent), str(png_path)]
+    res = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    produced = dds_path.parent / f"{png_path.stem}.dds"
+    if res.returncode == 0 and produced.is_file():
+        if produced.resolve() != dds_path.resolve():
+            shutil.move(str(produced), str(dds_path))
+        return True
+    print(f"[警告] texconv 转换失败: {res.stderr.strip() or res.stdout.strip()}")
     return False
 
 
-def generate_all_textures() -> Dict[str, object]:
-    """执行完整的贴图合成与 DDS 导出流程，返回结果摘要。"""
+def generate_edition_body_textures(edition: str = "standard", regenerate_masters: bool = False) -> Dict[str, object]:
     _, Image, _, _ = _require_imaging_deps()
-
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
-    paintjob_dir = BUILD_DIR / "vehicle" / "truck" / "upgrade" / "paintjob" / "vnl_dirt"
-    ui_dir = BUILD_DIR / "material" / "ui" / "accessory"
+    if edition == "standard":
+        out_root = BUILD_DIR
+        dirt_master = DIRT_MASTER_STD
+        skirt_master = SKIRT_MASTER_STD
+        tiers = DIRT_TIERS
+    else:
+        out_root = BUILD_DIR / "winter_body"
+        dirt_master = DIRT_MASTER_WIN
+        skirt_master = SKIRT_MASTER_WIN
+        tiers = WINTER_TIERS
+
+    paintjob_dir = out_root / "vehicle" / "truck" / "upgrade" / "paintjob" / "vnl_dirt"
+    ui_dir = out_root / "material" / "ui" / "accessory"
     paintjob_dir.mkdir(parents=True, exist_ok=True)
     ui_dir.mkdir(parents=True, exist_ok=True)
 
     if not BASE_COLOR_PATH.is_file():
         generate_default_base_color(BASE_COLOR_PATH)
-    if not DIRT_MASTER_PATH.is_file():
-        generate_placeholder_dirt_master(DIRT_MASTER_PATH)
-    if not SIDESKIRT_DIRT_MASTER_PATH.is_file():
-        generate_placeholder_sideskirt_dirt_master(SIDESKIRT_DIRT_MASTER_PATH)
+    if regenerate_masters or not dirt_master.is_file():
+        generate_refined_dirt_master(dirt_master, edition=edition)
+    if regenerate_masters or not skirt_master.is_file():
+        generate_refined_sideskirt_master(skirt_master, edition=edition)
 
     dds_tool = detect_dds_tool()
-    if dds_tool:
-        print(f"[检测] 使用 DDS 转换工具: {dds_tool}")
-    else:
-        print(DDS_INSTALL_GUIDE)
+    assert dds_tool, "Missing texconv.exe in tools/"
 
     base_img = Image.open(BASE_COLOR_PATH)
-    dirt_img = Image.open(DIRT_MASTER_PATH)
-    skirt_dirt_img = Image.open(SIDESKIRT_DIRT_MASTER_PATH)
+    dirt_img = Image.open(dirt_master)
+    skirt_img_master = Image.open(skirt_master)
 
     exported_dds = []
-    skipped_dds = []
+    ep_temp = TEMP_DIR / f"body_{edition}"
+    ep_temp.mkdir(parents=True, exist_ok=True)
 
-    for tier_key, (intensity, alpha_drop, label) in DIRT_TIERS.items():
-        # 1) 车身 4096x4096 贴图
-        print(f"[合成] 正在合成档位 {tier_key}% ({label}) ...")
+    for tier_key, (intensity, alpha_drop, label) in tiers.items():
+        print(f"[合成车身 {edition}] {tier_key}% ({label}) ...")
         body_img = composite_tier_texture(base_img, dirt_img, intensity, alpha_drop, TEXTURE_SIZE)
-        body_png = TEMP_DIR / f"vnl_dirt_{tier_key}.png"
+        body_png = ep_temp / f"vnl_dirt_{tier_key}.png"
         body_dds = paintjob_dir / f"vnl_dirt_{tier_key}.dds"
         body_img.save(body_png, "PNG")
-
-        if dds_tool and convert_png_to_dds(body_png, body_dds, dds_tool, generate_mipmaps=True):
+        if convert_png_to_dds(body_png, body_dds, dds_tool, True):
             exported_dds.append(body_dds)
-            print(f"  -> 已导出 DDS (BC3/DXT5 + Mipmaps): {body_dds}")
-        else:
-            skipped_dds.append(body_dds)
-            print(f"  -> 已保存中间 PNG: {body_png}（缺少 DDS 工具，未生成 {body_dds.name}）")
 
-        # 2) 侧裙 2048x2048 配套贴图
-        skirt_img = composite_tier_texture(base_img, skirt_dirt_img, intensity, alpha_drop, SIDESKIRT_SIZE)
-        skirt_png = TEMP_DIR / f"vnl_dirt_{tier_key}_sideskirt.png"
-        skirt_dds = paintjob_dir / f"vnl_dirt_{tier_key}_sideskirt.dds"
-        skirt_img.save(skirt_png, "PNG")
+        sk_img = composite_tier_texture(base_img, skirt_img_master, intensity, alpha_drop, SIDESKIRT_SIZE)
+        sk_png = ep_temp / f"vnl_dirt_{tier_key}_sideskirt.png"
+        sk_dds = paintjob_dir / f"vnl_dirt_{tier_key}_sideskirt.dds"
+        sk_img.save(sk_png, "PNG")
+        if convert_png_to_dds(sk_png, sk_dds, dds_tool, True):
+            exported_dds.append(sk_dds)
 
-        if dds_tool and convert_png_to_dds(skirt_png, skirt_dds, dds_tool, generate_mipmaps=True):
-            exported_dds.append(skirt_dds)
-            print(f"  -> 已导出侧裙 DDS (BC3/DXT5 + Mipmaps): {skirt_dds}")
-        else:
-            skipped_dds.append(skirt_dds)
-            print(f"  -> 已保存侧裙 PNG: {skirt_png}（缺少 DDS 工具，未生成 {skirt_dds.name}）")
+        ic_img = create_ui_icon(tier_key, label, intensity, edition=edition)
+        ic_png = ep_temp / f"icon_vnl_dirt_{tier_key}.png"
+        ic_dds = ui_dir / f"vnl_dirt_{tier_key}.dds"
+        ic_img.save(ic_png, "PNG")
+        if convert_png_to_dds(ic_png, ic_dds, dds_tool, False):
+            exported_dds.append(ic_dds)
 
-        # 3) 256x64 修理厂 UI 预览小图
-        icon_img = create_ui_icon(tier_key, label, intensity)
-        icon_png = TEMP_DIR / f"icon_vnl_dirt_{tier_key}.png"
-        icon_dds = ui_dir / f"vnl_dirt_{tier_key}.dds"
-        icon_img.save(icon_png, "PNG")
+    return {"edition": edition, "exported_dds": exported_dds}
 
-        if dds_tool and convert_png_to_dds(icon_png, icon_dds, dds_tool, generate_mipmaps=False):
-            exported_dds.append(icon_dds)
-            print(f"  -> 已导出 UI 图标 DDS: {icon_dds}")
-        else:
-            skipped_dds.append(icon_dds)
-            print(f"  -> 已保存 UI 图标 PNG: {icon_png}（缺少 DDS 工具，未生成 {icon_dds.name}）")
 
-    return {
-        "dds_tool": dds_tool,
-        "exported_dds": exported_dds,
-        "skipped_dds": skipped_dds,
-    }
+def generate_all_textures() -> Dict[str, object]:
+    return generate_edition_body_textures("standard", regenerate_masters=False)
 
 
 if __name__ == "__main__":
-    result = generate_all_textures()
-    print(
-        f"\n[完成] 导出 DDS 数量: {len(result['exported_dds'])}，"
-        f"因缺少工具跳过: {len(result['skipped_dds'])}"
-    )
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--edition", choices=["standard", "winter", "both"], default="both")
+    ap.add_argument("--regen-masters", action="store_true", help="强制按新精细化算法重新生成 dirt_master*.png")
+    args = ap.parse_args()
+    editions = ["standard", "winter"] if args.edition == "both" else [args.edition]
+    for ed in editions:
+        res = generate_edition_body_textures(ed, regenerate_masters=args.regen_masters)
+        print(f"[完成 {ed}] 导出 DDS 数量: {len(res['exported_dds'])}")

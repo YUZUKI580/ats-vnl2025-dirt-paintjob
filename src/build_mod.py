@@ -74,14 +74,12 @@ def write_paintjob_definitions() -> List[Path]:
     created: List[Path] = []
 
     sideskirt_acc_tokens = [
-        "sideskirt.std_pnt_86",
-        "sideskirt.std_pnt_84",
         "sideskirt.std_pnt_74",
         "sideskirt.std_pnt_42",
-        "sideskirt.std_pla_86",
-        "sideskirt.std_pla_84",
+        "sideskirt.std_pnt_dc",
         "sideskirt.std_pla_74",
         "sideskirt.std_pla_42",
+        "sideskirt.std_pla_dc",
     ]
 
     for tier_key, display_name, price in TIERS:
@@ -95,10 +93,12 @@ accessory_paint_job_data : {unit_name}.{TRUCK_CODE}.paint_job
     price: {price}
     unlock: 0
     icon: "{unit_name}"
+    part_type: "aftermarket"
     airbrush: true
     base_color: (1.0, 1.0, 1.0)
     base_color_locked: true
     paint_job_mask: "{tobj_virtual_path}"
+    suitable_for[]: "74h.{TRUCK_CODE}.cabin"
 }}
 }}
 """
