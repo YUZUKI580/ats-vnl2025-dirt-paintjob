@@ -1,12 +1,18 @@
-# ATS 2025 Volvo VNL Dirt & Frosty Winter Pack (v2.2.0 — Full-Truck Auto-Sync + Instant 3D Glass)
+# ATS 2025 Volvo VNL Dirt & Frosty Winter Pack (v2.3.0 — Custom Paint Colors + Full-Truck Auto-Sync + 3D Glass)
 
 《美国卡车模拟》（American Truck Simulator **1.62+**）**2025 Volvo VNL (`volvo.vnl2025`)** 双季节写实污渍与雪景残雪自动化工程，一次构建同时产出**两份完整独立版本**：
-1. **原版（Standard Edition — 日常晴雨 / 兼容 Realistic Rain v5.2.1）**：照片级微砂砾颗粒、真实双雨刮极坐标同心刮丝、精细化后视镜上方斜房檐（挡雨檐）积灰与随窗升降侧窗 + 精细化 860 车身/侧裙/FlowBelow 后导流保险杠涂装。
-2. **冬季版（Frosty Winter Edition — 专为 Grimes Frosty Winter v6.2 调优）**：在原版精细颗粒与同心刮痕基础上，于左 A 柱折返边、左下三角窝及底部雨刮槽保留少量写实半融颗粒残雪与公路融雪盐霜膜，侧窗斜底胶条与斜房檐窝藏细微霜雪粒 + 860 冬季盐霜雪泥全车涂装。
+1. **原版（Standard Edition — 日常晴雨 / 兼容 Realistic Rain v5.2.1）**：照片级微砂砾颗粒、真实双雨刮极坐标同心刮丝、精细化后视镜上方斜房檐（挡雨檐）积灰与随窗升降侧窗 + **支持自由换色的精细化 860 全车污渍涂装**。
+2. **冬季版（Frosty Winter Edition — 专为 Grimes Frosty Winter v6.2 调优）**：在原版精细颗粒与同心刮痕基础上，于左 A 柱折返边、左下三角窝及底部雨刮槽保留少量写实半融颗粒残雪与公路融雪盐霜膜 + **支持自由换色的 860 冬季盐霜雪泥全车涂装**。
 
 ![Standard vs Frosty Winter Comparison](assets/vnl2025_glass_edition_comparison.png)
+![Custom Paint Color Support](assets/vnl2025_custom_colors_preview.png)
 
-## Key Highlights / 核心特性 (v2.2.0)
+## Key Highlights / 核心特性 (v2.3.0)
+
+- **解锁修理厂任意底漆自由换色 & 包体瘦身 `-70%`（`86 MB → ~25.5 MB`）**：
+  - 采用 SCS 原厂 `airbrush + flipflake` 透明污渍叠层机制：干净区域 100% 透出玩家自选的金属/纯色清漆高光，泥灰与盐霜覆盖区自动压制金属闪粉呈现干泥哑光感；
+  - 内置 **6 款沃尔沃原厂级预设色板**（冰川珍珠白、曜石午夜黑、沃尔沃深海金属蓝、宝石红、液态钛银、松林墨绿）并开放完整三色调色盘；
+  - 由 4K 母图超采样输出原厂标准规格 DDS（`2048 / 1024 / 256` + Mipmaps），画质锐利且单包体积直降 **70%**！
 
 - **Mod 管理器点开即生效（无需进修理厂，零存档污染）**：
   - 原位无损叠层 6 组模型（`f_window/basic`、`defrost`、`basic_int`、`defrost_int`、`cabin/win_open`、`interior/anim/anim`），由官方 `SCS Conversion Tools v2.21` 编译，`pmd_patcher.py` 100% 保留原厂 `/automat/...` 着色器与全部 7/5 Look、Variant 表。

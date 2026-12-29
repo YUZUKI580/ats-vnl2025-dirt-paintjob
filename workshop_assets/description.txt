@@ -6,11 +6,11 @@ Standard Edition Photorealistic Dirt Pack for the 2025 Volvo VNL (volvo.vnl2025)
 [*] Refined trapezoid side-window dust & drip streaks tucked under the slanted mirror-brow overhang eave and sloping lower sill (rolls down with windows!).
 [*] Zero-conflict with Realistic Rain v5.2.1, Realistic Headlighting, Weather 4.0, True Mirror FOV, and Sound Fixes Pack.
 
-[h1]2. Refined Body, Sideskirt & Rear Bumper Dirt Paintjobs + AUTO Sync (VNL 860 / 74h)[/h1]
+[h1]2. Custom-Color Recolorable Body, Sideskirt & Rear Bumper Dirt Paintjobs + AUTO Sync (VNL 860 / 74h)[/h1]
+[*] Fully unlocked custom metallic/solid paint picker (3-color FlipFlake + 6 Volvo factory color presets: White, Onyx Black, Volvo Ocean Blue, Crimson, Silver, Pine Green)!
 [*] Equip under Paintjobs in any Service Shop: AUTO (Telemetry Dynamic Sync) or 30% / 60% / 100% static tiers.
-[*] Covers cab overhangs, mirror caps, painted sideskirts (74/42/dc), FlowBelow painted rear bumper (r_bumper.fl_pnt), and cab deflectors.
 
 [hr][/hr]
-2025 Volvo VNL 原版写实污渍整合包（适配日常晴雨 & Realistic Rain v5.2.1）：
+2025 Volvo VNL 原版写实污渍整合包（v2.3.0 适配日常晴雨 & Realistic Rain v5.2.1）：
 1. 3D 透明玻璃污渍：Mod 管理器勾选即生效！照片级微砂砾颗粒、真实双雨刮同心刮丝、精细化后视镜上方斜房檐积灰与随窗升降侧窗。
-2. 精细化 860 车身（含门框房檐、车顶前檐、后视镜壳）+ 侧裙 + FlowBelow 后导流保险杠污渍涂装（含 30%/60%/100% 及 AUTO 全车遥测同步档）。
+2. 支持自由换色的精细化 860 全车污渍涂装：修理厂解锁自定义三色金属/纯色车漆与 6 款沃尔沃原厂色板预设，完整覆盖车身、侧裙与 FlowBelow 后保险杠（含 AUTO 全车遥测同步档与 30%/60%/100% 档）。

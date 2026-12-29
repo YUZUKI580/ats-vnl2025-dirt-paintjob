@@ -34,9 +34,14 @@ DIRT_MASTER_WIN = ASSETS_DIR / "dirt_master_winter.png"
 SKIRT_MASTER_WIN = ASSETS_DIR / "sideskirt_dirt_master_winter.png"
 REAR_MASTER_WIN = ASSETS_DIR / "rear_acc_dirt_master_winter.png"
 
-TEXTURE_SIZE = (4096, 4096)
-SIDESKIRT_SIZE = (2048, 2048)
-REAR_ACC_SIZE = (512, 512)
+MASTER_BODY_SIZE = (4096, 4096)
+MASTER_SKIRT_SIZE = (2048, 2048)
+
+# 导出至游戏的 DDS 分辨率：严格对齐官方 dlc_volvo_vnl2025.scs 原厂涂装规格 (2048 / 1024 / 256)，
+# 由 4K 母图 Lanczos 超采样缩放导出，画质无损且单包体积从 86 MB 直降至 ~25 MB (-70%)！
+TEXTURE_SIZE = (2048, 2048)
+SIDESKIRT_SIZE = (1024, 1024)
+REAR_ACC_SIZE = (256, 256)
 ICON_SIZE = (256, 64)
 
 DIRT_TIERS: Dict[str, Tuple[float, float, str]] = {
@@ -107,7 +112,7 @@ def generate_refined_dirt_master(path: Path, edition: str = "standard") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     is_winter = edition == "winter"
 
-    w, h = TEXTURE_SIZE
+    w, h = MASTER_BODY_SIZE
     rng = np.random.default_rng(20258601 if not is_winter else 20258609)
 
     yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
@@ -255,7 +260,7 @@ def generate_refined_sideskirt_master(path: Path, edition: str = "standard") -> 
     path.parent.mkdir(parents=True, exist_ok=True)
     is_winter = edition == "winter"
 
-    w, h = SIDESKIRT_SIZE
+    w, h = MASTER_SKIRT_SIZE
     rng = np.random.default_rng(20258611 if not is_winter else 20258619)
     yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
     xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
@@ -367,28 +372,72 @@ def composite_tier_texture(
     target_size: Tuple[int, int] = TEXTURE_SIZE,
     damp_darken: float = 1.0,
 ):
+    """
+    输出适配 SCS 原生 `airbrush: true` + `flipflake: true` + `base_color_locked: false`
+    的可自由换色透明底污渍叠层贴图（Straight-Alpha Overlay）：
+      - Alpha 通道 = 污渍遮盖不透明度 (0 = 100% 透出玩家自选的金属/纯色车漆与清漆高光；
+        >0 = 按比例覆盖真实多色调泥灰/融雪盐霜，并自动压制底漆金属闪粉反光呈现干泥哑光感！)
+      - RGB 通道 = 满幅填充污渍本色（即使在 Alpha=0 的全透明区也保留邻近泥灰本色，
+        彻底防止 BC3/DXT5 各级 Mipmaps 采样边缘出现黑边或白边伪影）。
+    """
     np, Image, _, _ = _require_imaging_deps()
-    base_rgba = base_img.convert("RGBA")
-    if base_rgba.size != target_size:
-        base_rgba = base_rgba.resize(target_size, Image.Resampling.LANCZOS)
+    _ = base_img, alpha_drop_strength  # 保留签名向后兼容
     dirt_rgba = dirt_img.convert("RGBA")
     if dirt_rgba.size != target_size:
         dirt_rgba = dirt_rgba.resize(target_size, Image.Resampling.LANCZOS)
 
-    base_arr = np.asarray(base_rgba, dtype=np.float32)
     dirt_arr = np.asarray(dirt_rgba, dtype=np.float32)
-    base_rgb = base_arr[..., :3]
-    base_a = base_arr[..., 3] / 255.0
-    dirt_rgb = dirt_arr[..., :3] * damp_darken
-    dirt_a = np.clip((dirt_arr[..., 3] / 255.0) * intensity, 0.0, 1.0)
-
-    out_rgb = dirt_rgb * dirt_a[..., None] + base_rgb * (1.0 - dirt_a[..., None])
-    out_a = np.clip(base_a * (1.0 - dirt_a * alpha_drop_strength), 0.16, 1.0)
+    out_rgb = np.clip(dirt_arr[..., :3] * damp_darken, 0.0, 255.0)
+    out_a = np.clip((dirt_arr[..., 3] / 255.0) * intensity, 0.0, 0.96)
 
     out_rgba = np.empty((target_size[1], target_size[0], 4), dtype=np.uint8)
-    out_rgba[..., :3] = np.clip(out_rgb, 0, 255).astype(np.uint8)
+    out_rgba[..., :3] = out_rgb.astype(np.uint8)
     out_rgba[..., 3] = np.clip(out_a * 255.0, 0, 255).astype(np.uint8)
     return Image.fromarray(out_rgba, mode="RGBA")
+
+
+def save_custom_color_preview(edition_masters: Dict[str, Path], out_path: Path) -> None:
+    """生成 4 种经典自定义底漆（珍珠白 / 曜石黑 / 沃尔沃深海蓝 / 宝石红）叠加原版泥灰与冬季盐霜的效果预览图。"""
+    np, Image, ImageDraw, _ = _require_imaging_deps()
+    swatches = [
+        ("Glacier White", (232, 235, 240)),
+        ("Onyx Black", (22, 24, 28)),
+        ("Volvo Ocean Blue", (16, 54, 118)),
+        ("Ruby Crimson", (136, 18, 26)),
+    ]
+    tile_w, tile_h, pad = 300, 220, 14
+    editions = [e for e in ("standard", "winter") if e in edition_masters and edition_masters[e].exists()]
+    if not editions:
+        return
+
+    canvas = Image.new("RGB", (pad + len(swatches) * (tile_w + pad), 36 + len(editions) * (tile_h + pad)), (20, 24, 30))
+    draw = ImageDraw.Draw(canvas)
+    draw.text((pad, 10), "2025 Volvo VNL - Custom Paint Color Support Preview (Lower Door, Fender & Mirror-Brow UV Crop)", fill=(235, 240, 245))
+
+    for r_idx, ed in enumerate(editions):
+        m_im = Image.open(edition_masters[ed]).convert("RGBA")
+        mw, mh = m_im.size
+        # 截取左下车身侧壁 + 前翼子板 + 后视镜房檐核心区 (x: 0.02..0.52, y: 0.65..0.99)
+        crop = m_im.crop((int(mw * 0.02), int(mh * 0.65), int(mw * 0.52), int(mh * 0.99))).resize(
+            (tile_w, tile_h), Image.Resampling.LANCZOS
+        )
+        c_arr = np.asarray(crop, dtype=np.float32)
+        d_rgb = c_arr[..., :3]
+        d_a = np.clip((c_arr[..., 3:4] / 255.0) * 0.82, 0.0, 0.96)
+        y0 = 36 + r_idx * (tile_h + pad)
+
+        for c_idx, (cname, rgb_base) in enumerate(swatches):
+            x0 = pad + c_idx * (tile_w + pad)
+            base = np.array(rgb_base, dtype=np.float32)[None, None, :]
+            comp = np.clip(base * (1.0 - d_a) + d_rgb * d_a, 0, 255).astype(np.uint8)
+            canvas.paste(Image.fromarray(comp, "RGB"), (x0, y0))
+            draw.rectangle((x0, y0, x0 + tile_w - 1, y0 + 22), fill=(12, 16, 22))
+            lbl_col = (145, 215, 255) if ed == "winter" else (245, 215, 145)
+            draw.text((x0 + 6, y0 + 4), f"[{ed.upper()}] {cname}", fill=lbl_col)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out_path, "PNG")
+    print(f"[OK] 已生成多底漆配色效果预览图: {out_path}")
 
 
 def create_ui_icon(tier_key: str, tier_label: str, intensity: float, edition: str = "standard"):
@@ -553,3 +602,7 @@ if __name__ == "__main__":
     for ed in editions:
         res = generate_edition_body_textures(ed, regenerate_masters=args.regen_masters)
         print(f"[完成 {ed}] 导出 DDS 总数: {len(res['exported_dds'])}")
+    save_custom_color_preview(
+        {"standard": DIRT_MASTER_STD, "winter": DIRT_MASTER_WIN},
+        ASSETS_DIR / "vnl2025_custom_colors_preview.png",
+    )

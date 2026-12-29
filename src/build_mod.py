@@ -95,8 +95,19 @@ accessory_paint_job_data : {unit_name}.{TRUCK_CODE}.paint_job
     icon: "{unit_name}"
     part_type: "aftermarket"
     airbrush: true
-    base_color: (1.0, 1.0, 1.0)
-    base_color_locked: true
+    flipflake: true
+    alternate_flipflake_uvset: true
+    base_color: (0.830000, 0.840000, 0.860000)
+    base_color_locked: false
+    flip_color: (0.620000, 0.650000, 0.700000)
+    flip_color_locked: false
+    flip_strength: 0.930000
+    flake_color: (0.950000, 0.960000, 0.980000)
+    flake_color_locked: false
+    flake_uvscale: 20.000000
+    flake_density: 0.600000
+    flake_shininess: 30.000000
+    flake_clearcoat_rolloff: 5.000000
     paint_job_mask: "{tobj_virtual_path}"
     suitable_for[]: "74h.{TRUCK_CODE}.cabin"
 }}

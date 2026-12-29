@@ -46,8 +46,34 @@ GLASS_PNG_TEMP = BUILD_DIR / "_temp" / "glass_png"
 DIST_DIR = ROOT / "dist"
 WS_ASSETS_DIR = ROOT / "workshop_assets"
 
-MOD_VERSION = "2.2.0"
+MOD_VERSION = "2.3.0"
 MOD_AUTHOR = "WestPlay User"
+
+# 6 套原厂级线性空间 (Linear RGB) 预设色板（每套 4 元组: base / flip / flake / padding）
+VOLVO_COLOR_PRESETS = """    color_variant[]: (0.830000, 0.840000, 0.860000)
+    color_variant[]: (0.620000, 0.650000, 0.700000)
+    color_variant[]: (0.950000, 0.960000, 0.980000)
+    color_variant[]: (0.000000, 0.000000, 0.000000)
+    color_variant[]: (0.016000, 0.017000, 0.020000)
+    color_variant[]: (0.006000, 0.007000, 0.010000)
+    color_variant[]: (0.140000, 0.150000, 0.175000)
+    color_variant[]: (0.000000, 0.000000, 0.000000)
+    color_variant[]: (0.012000, 0.095000, 0.360000)
+    color_variant[]: (0.004000, 0.032000, 0.145000)
+    color_variant[]: (0.180000, 0.420000, 0.820000)
+    color_variant[]: (0.000000, 0.000000, 0.000000)
+    color_variant[]: (0.360000, 0.014000, 0.018000)
+    color_variant[]: (0.110000, 0.004000, 0.006000)
+    color_variant[]: (0.720000, 0.120000, 0.100000)
+    color_variant[]: (0.000000, 0.000000, 0.000000)
+    color_variant[]: (0.420000, 0.445000, 0.480000)
+    color_variant[]: (0.180000, 0.195000, 0.220000)
+    color_variant[]: (0.780000, 0.800000, 0.840000)
+    color_variant[]: (0.000000, 0.000000, 0.000000)
+    color_variant[]: (0.018000, 0.145000, 0.075000)
+    color_variant[]: (0.006000, 0.048000, 0.028000)
+    color_variant[]: (0.180000, 0.480000, 0.260000)
+    color_variant[]: (0.000000, 0.000000, 0.000000)"""
 
 EDITION_SPECS = {
     "standard": {
@@ -230,12 +256,13 @@ def build_description_text(edition: str) -> str:
             "[*] Enable in Mod Manager and load your save — works immediately on your truck without visiting a repair shop!\n"
             "[*] Subtle, realistic packed snow/slush pushed along the left A-pillar wiper reversal edge, lower-left corner, and bottom wiper trough.\n"
             "[*] Refined trapezoid side-window dust & frost tucked under the slanted mirror-brow overhang eave and sloping lower sill (rolls down with windows!).\n\n"
-            "[h1]2. Winter Road-Salt & Slush Body Paintjobs + Rear Bumper & AUTO Sync (VNL 860 / 74h)[/h1]\n"
-            "[*] Includes 30% / 60% / 100% static tiers + AUTO (Telemetry Dynamic Sync) paintjob covering cab, sideskirts (74/42/dc), FlowBelow painted rear bumper (r_bumper.fl_pnt), and cab deflectors.\n\n"
+            "[h1]2. Custom-Color Recolorable Winter Salt & Slush Paintjobs + AUTO Sync (VNL 860 / 74h)[/h1]\n"
+            "[*] Fully unlocked custom metallic/solid paint picker (3-color FlipFlake + 6 Volvo factory color presets: White, Onyx Black, Volvo Ocean Blue, Crimson, Silver, Pine Green)!\n"
+            "[*] Includes AUTO (Telemetry Dynamic Sync) + 30% / 60% / 100% tiers covering cab, sideskirts (74/42/dc), FlowBelow painted rear bumper, and cab deflectors.\n\n"
             "[hr][/hr]\n"
-            "2025 Volvo VNL 冬季雪景专版（适配 Grimes Frosty Winter v6.2）：\n"
-            "1. 3D 风挡与侧窗冬季效果：Mod 管理器勾选即生效！左 A 柱折返边、左下角与雨刮槽底保留少量写实半融残雪与公路盐霜膜；侧窗贴合后视镜上方斜房檐与斜底胶条并随窗升降。\n"
-            "2. 860 冬季盐霜雪泥车身+侧裙+FlowBelow 后导流保险杠涂装（含 30%/60%/100% 及 AUTO 全车遥测同步档）。\n"
+            "2025 Volvo VNL 冬季雪景专版（v2.3.0 适配 Grimes Frosty Winter v6.2）：\n"
+            "1. 3D 风挡与侧窗冬季效果：Mod 管理器勾选即生效！左 A 柱折返边、左下角与雨刮槽底保留少量写实半融残雪与公路盐霜膜；侧窗随摇窗同步升降。\n"
+            "2. 支持自由换色的 860 冬季盐霜雪泥全车涂装：修理厂解锁自定义三色金属/纯色车漆与 6 款沃尔沃原厂配色预设（黑车/深蓝车配灰白盐霜反差极佳），含 AUTO 全车遥测同步档与 30%/60%/100% 档。\n"
         )
     return (
         "Standard Edition Photorealistic Dirt Pack for the 2025 Volvo VNL (volvo.vnl2025) in ATS 1.62+.\n\n"
@@ -244,13 +271,13 @@ def build_description_text(edition: str) -> str:
         "[*] Photorealistic dried mineral granulation, jagged wiper-stop ridge, and true pivot-aligned concentric wiper smear arcs.\n"
         "[*] Refined trapezoid side-window dust & drip streaks tucked under the slanted mirror-brow overhang eave and sloping lower sill (rolls down with windows!).\n"
         "[*] Zero-conflict with Realistic Rain v5.2.1, Realistic Headlighting, Weather 4.0, True Mirror FOV, and Sound Fixes Pack.\n\n"
-        "[h1]2. Refined Body, Sideskirt & Rear Bumper Dirt Paintjobs + AUTO Sync (VNL 860 / 74h)[/h1]\n"
-        "[*] Equip under Paintjobs in any Service Shop: AUTO (Telemetry Dynamic Sync) or 30% / 60% / 100% static tiers.\n"
-        "[*] Covers cab overhangs, mirror caps, painted sideskirts (74/42/dc), FlowBelow painted rear bumper (r_bumper.fl_pnt), and cab deflectors.\n\n"
+        "[h1]2. Custom-Color Recolorable Body, Sideskirt & Rear Bumper Dirt Paintjobs + AUTO Sync (VNL 860 / 74h)[/h1]\n"
+        "[*] Fully unlocked custom metallic/solid paint picker (3-color FlipFlake + 6 Volvo factory color presets: White, Onyx Black, Volvo Ocean Blue, Crimson, Silver, Pine Green)!\n"
+        "[*] Equip under Paintjobs in any Service Shop: AUTO (Telemetry Dynamic Sync) or 30% / 60% / 100% static tiers.\n\n"
         "[hr][/hr]\n"
-        "2025 Volvo VNL 原版写实污渍整合包（适配日常晴雨 & Realistic Rain v5.2.1）：\n"
+        "2025 Volvo VNL 原版写实污渍整合包（v2.3.0 适配日常晴雨 & Realistic Rain v5.2.1）：\n"
         "1. 3D 透明玻璃污渍：Mod 管理器勾选即生效！照片级微砂砾颗粒、真实双雨刮同心刮丝、精细化后视镜上方斜房檐积灰与随窗升降侧窗。\n"
-        "2. 精细化 860 车身（含门框房檐、车顶前檐、后视镜壳）+ 侧裙 + FlowBelow 后导流保险杠污渍涂装（含 30%/60%/100% 及 AUTO 全车遥测同步档）。\n"
+        "2. 支持自由换色的精细化 860 全车污渍涂装：修理厂解锁自定义三色金属/纯色车漆与 6 款沃尔沃原厂色板预设，完整覆盖车身、侧裙与 FlowBelow 后保险杠（含 AUTO 全车遥测同步档与 30%/60%/100% 档）。\n"
     )
 
 
@@ -298,8 +325,20 @@ def write_edition_paintjob_files(
             f'    icon: "{unit}"\n'
             '    part_type: "aftermarket"\n'
             "    airbrush: true\n"
-            "    base_color: (1.0, 1.0, 1.0)\n"
-            "    base_color_locked: true\n"
+            "    flipflake: true\n"
+            "    alternate_flipflake_uvset: true\n"
+            "    base_color: (0.830000, 0.840000, 0.860000)\n"
+            "    base_color_locked: false\n"
+            "    flip_color: (0.620000, 0.650000, 0.700000)\n"
+            "    flip_color_locked: false\n"
+            "    flip_strength: 0.930000\n"
+            "    flake_color: (0.950000, 0.960000, 0.980000)\n"
+            "    flake_color_locked: false\n"
+            "    flake_uvscale: 20.000000\n"
+            "    flake_density: 0.600000\n"
+            "    flake_shininess: 30.000000\n"
+            "    flake_clearcoat_rolloff: 5.000000\n"
+            f"{VOLVO_COLOR_PRESETS}\n"
             f'    paint_job_mask: "/vehicle/truck/upgrade/paintjob/vnl_dirt/{unit}.tobj"\n'
             '    suitable_for[]: "74h.volvo.vnl2025.cabin"\n'
             "}\n}\n"
@@ -490,6 +529,8 @@ def validate_combined_mod(mod_dir: Path, label: str, expect_dynamic_auto_dds: bo
 
         ok = (
             'part_type: "aftermarket"' in sii
+            and "base_color_locked: false" in sii
+            and "flipflake: true" in sii
             and 'suitable_for[]: "74h.volvo.vnl2025.cabin"' in sii
             and "sideskirt.std_pnt_74" in acc
             and "r_bumper.fl_pnt" in acc
