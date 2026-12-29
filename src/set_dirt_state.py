@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-一键切换 2025 Volvo VNL 玻璃污渍状态（同时支持「原版 Standard」与「冬季版 Frosty Winter」文件夹型 Mod）。
+一键同步切换 2025 Volvo VNL「3D 玻璃 + 860 车身 + 侧裙 + 后导流保险杠」全车污渍状态
+（同时支持「原版 Standard」与「冬季版 Frosty Winter」本地文件夹型 Mod）。
 
 支持状态及简写：
   clean       (简写: 0)
@@ -8,12 +9,6 @@
   medium_60   (简写: 60)
   heavy_100   (简写: 100)
   rain_washed (简写: rain | snow | slush)
-
-示例：
-  # 原版切档
-  python src/set_dirt_state.py rain --mod-dir "%USERPROFILE%\\Documents\\American Truck Simulator\\mod\\volvo_vnl2025_dirt_mod"
-  # 冬季版切档（路径含 winter 会自动识别为冬季版贴图库）
-  python src/set_dirt_state.py snow --mod-dir "%USERPROFILE%\\Documents\\American Truck Simulator\\mod\\volvo_vnl2025_dirt_mod_winter"
 """
 
 from __future__ import annotations
@@ -25,7 +20,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STATES_DIR = ROOT / "build" / "glass_states"
+GLASS_STATES_DIR = ROOT / "build" / "glass_states"
+BODY_STATES_DIR = ROOT / "build" / "body_states"
 DEFAULT_MOD_DIR = ROOT / "dist" / "volvo_vnl2025_dirt_mod"
 STATE_JSON = ROOT / "build" / "dirt_state.json"
 
@@ -54,6 +50,12 @@ def resolve_edition(edition: str, mod_dir: Path) -> str:
     return "winter" if "winter" in mod_dir.name.lower() else "standard"
 
 
+def _atomic_copy(src: Path, dst: Path) -> None:
+    tmp = dst.with_suffix(dst.suffix + ".tmp")
+    shutil.copy2(src, tmp)
+    tmp.replace(dst)
+
+
 def apply_state(
     state: str,
     mod_dir: Path,
@@ -65,27 +67,42 @@ def apply_state(
         raise ValueError(f"Unsupported state '{state}'. Valid: {sorted(set(ALIASES.values()))}")
 
     ed = resolve_edition(edition, mod_dir)
-    src_dir = STATES_DIR / ed / canonical
-    if not (src_dir / "windshield_dirt.dds").exists():
-        # 回退兼容旧目录结构
-        src_dir = STATES_DIR / canonical
-    if not (src_dir / "windshield_dirt.dds").exists():
+
+    # 1. 切换 3D 玻璃贴图（风挡 + 可升降侧窗）
+    glass_src = GLASS_STATES_DIR / ed / canonical
+    if not (glass_src / "windshield_dirt.dds").exists():
+        glass_src = GLASS_STATES_DIR / canonical
+    if not (glass_src / "windshield_dirt.dds").exists():
         raise FileNotFoundError(
-            f"Missing textures for '{ed}/{canonical}' in {src_dir}. Run python src/generate_glass_dirt_textures.py first."
+            f"Missing glass textures for '{ed}/{canonical}' in {glass_src}. Run python src/generate_glass_dirt_textures.py first."
         )
 
-    dst_tex_dir = mod_dir / "vehicle" / "truck" / "upgrade" / "vnl2025_glass_dirt"
-    if not dst_tex_dir.exists():
+    dst_glass_dir = mod_dir / "vehicle" / "truck" / "upgrade" / "vnl2025_glass_dirt"
+    if not dst_glass_dir.exists():
         raise FileNotFoundError(
-            f"Target mod texture folder not found: {dst_tex_dir}\n"
+            f"Target mod glass texture folder not found: {dst_glass_dir}\n"
             "Make sure you copied dist/volvo_vnl2025_dirt_mod (or _winter) into Documents\\American Truck Simulator\\mod\\ first."
         )
 
     for fname in ("windshield_dirt.dds", "sidewindow_dirt.dds"):
-        tmp = dst_tex_dir / (fname + ".tmp")
-        shutil.copy2(src_dir / fname, tmp)
-        tmp.replace(dst_tex_dir / fname)
+        _atomic_copy(glass_src / fname, dst_glass_dir / fname)
 
+    # 2. 同步切换 AUTO 动态涂装（860 车身 + 侧裙 + FlowBelow 后导流保险杠/侧导流）
+    body_src = BODY_STATES_DIR / ed / canonical
+    dst_body_dir = mod_dir / "vehicle" / "truck" / "upgrade" / "paintjob" / "vnl_dirt"
+    body_synced = False
+    if body_src.exists() and dst_body_dir.exists():
+        body_files = (
+            "vnl_dirt_auto.dds",
+            "vnl_dirt_auto_sideskirt.dds",
+            "vnl_dirt_auto_rear_acc.dds",
+        )
+        if all((body_src / f).exists() for f in body_files):
+            for fname in body_files:
+                _atomic_copy(body_src / fname, dst_body_dir / fname)
+            body_synced = True
+
+    # 3. 持久化状态记录
     data = {}
     if state_file.exists():
         try:
@@ -94,6 +111,7 @@ def apply_state(
             data = {}
     data["edition"] = ed
     data["current_state"] = canonical
+    data["body_synced"] = body_synced
     data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     if canonical == "clean":
         data["dry_km"] = 0.0
@@ -112,7 +130,7 @@ def apply_state(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="一键切换 2025 Volvo VNL 玻璃污渍状态（支持原版/冬季版）")
+    parser = argparse.ArgumentParser(description="一键切换 2025 Volvo VNL 全车（玻璃+动态车漆）污渍状态")
     parser.add_argument("state", help="目标状态: clean(0) | light_30(30) | medium_60(60) | heavy_100(100) | rain_washed(rain/snow)")
     parser.add_argument(
         "--mod-dir",
@@ -129,7 +147,7 @@ def main() -> int:
     args = parser.parse_args()
     ed = resolve_edition(args.edition, args.mod_dir)
     canonical = apply_state(args.state, args.mod_dir, edition=ed)
-    print(f"[OK] Switched [{ed}] glass dirt state -> '{canonical}' in {args.mod_dir}")
+    print(f"[OK] Switched [{ed}] glass + AUTO body dirt state -> '{canonical}' in {args.mod_dir}")
     return 0
 
 

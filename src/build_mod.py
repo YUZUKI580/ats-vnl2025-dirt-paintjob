@@ -106,8 +106,9 @@ accessory_paint_job_data : {unit_name}.{TRUCK_CODE}.paint_job
         sii_path.write_text(sii_text, encoding="utf-8")
         created.append(sii_path)
 
-        # 配套侧裙涂装附件映射（simple_paint_job_data）
+        # 配套侧裙 + 车尾 FlowBelow 喷漆后保险杠/侧导流板附件映射（simple_paint_job_data）
         skirt_tobj_virtual = f"/vehicle/truck/upgrade/paintjob/vnl_dirt/{unit_name}_sideskirt.tobj"
+        rear_tobj_virtual = f"/vehicle/truck/upgrade/paintjob/vnl_dirt/{unit_name}_rear_acc.tobj"
         acc_lines = "\n".join(f'    acc_list[]: "{tok}"' for tok in sideskirt_acc_tokens)
         acc_sii_text = f"""SiiNunit
 {{
@@ -115,6 +116,13 @@ simple_paint_job_data : .ovr0
 {{
     paint_job_mask: "{skirt_tobj_virtual}"
 {acc_lines}
+}}
+
+simple_paint_job_data : .ovr1
+{{
+    paint_job_mask: "{rear_tobj_virtual}"
+    acc_list[]: "r_bumper.fl_pnt"
+    acc_list[]: "cabdefl.std_74m"
 }}
 }}
 """
@@ -149,6 +157,12 @@ def write_tobj_and_mat_files() -> Tuple[List[Path], List[Path]]:
         skirt_tobj_path = paintjob_dir / f"{unit_name}_sideskirt.tobj"
         tobj_writer.write_tobj(skirt_tobj_path, skirt_dds_virtual, preset="paintjob")
         tobj_files.append(skirt_tobj_path)
+
+        # 后导流保险杠/侧导流配套 .tobj
+        rear_dds_virtual = f"/vehicle/truck/upgrade/paintjob/vnl_dirt/{unit_name}_rear_acc.dds"
+        rear_tobj_path = paintjob_dir / f"{unit_name}_rear_acc.tobj"
+        tobj_writer.write_tobj(rear_tobj_path, rear_dds_virtual, preset="paintjob")
+        tobj_files.append(rear_tobj_path)
 
         # UI 图标 .tobj
         ui_dds_virtual = f"/material/ui/accessory/{unit_name}.dds"

@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """
-构建 2025 Volvo VNL (volvo.vnl2025) 双季节整合版污渍 Mod（全部位于 H:\\WestPlay 内部）：
+构建 2025 Volvo VNL (volvo.vnl2025) 双季节全功能整合版污渍 Mod（全部位于 H:\\WestPlay 内部）：
 
-一次性交付两份完整独立版本（原版 Standard + 冬季版 Frosty Winter v6.2 适配版）：
-  【第一份：原版 Standard Edition（日常晴雨 + 兼容 Realistic Rain v5.2.1）】
-    - 本地全自动直装文件夹：H:\\WestPlay\\dist\\volvo_vnl2025_dirt_mod\\
-    - 单文件 .scs 直装包：  H:\\WestPlay\\dist\\volvo_vnl2025_dirt_standard.scs
-      （同时同步一份 H:\\WestPlay\\dist\\volvo_vnl2025_dirt_combined.scs 保持向后兼容）
-    - Steam 创意工坊目录：  H:\\WestPlay\\workshop_upload\\
-
-  【第二份：冬季版 Frosty Winter Edition（适配 Grimes Frosty Winter v6.2，少量写实残雪 + 融雪盐灰）】
-    - 本地全自动直装文件夹：H:\\WestPlay\\dist\\volvo_vnl2025_dirt_mod_winter\\
-    - 单文件 .scs 直装包：  H:\\WestPlay\\dist\\volvo_vnl2025_dirt_winter.scs
-    - Steam 创意工坊目录：  H:\\WestPlay\\workshop_upload_winter\\
+本次整合升级 (v2.2.0)：
+  1. 补齐原厂独立材质喷漆件 `r_bumper.fl_pnt`（FlowBelow 后导流保险杠）与 `cabdefl.std_74m`
+     的配套尾流负压污渍映射 (.ovr1 -> *_rear_acc.tobj)，彻底消除车尾白板割裂；
+  2. 新增第 4 个涂装选项 `VNL 860 Dirt/Winter - AUTO (Telemetry Dynamic Sync)`：
+     - 在本地全自动文件夹型 Mod 中绑定独立动态贴图 `vnl_dirt_auto*.dds`，由 `dirt_daemon.py`
+       与 3D 玻璃污渍同步按 5 态演进（整车外壳 + 侧裙 + 后杠 + 玻璃一体变脏与雨雪冲刷）；
+     - 在单文件 .scs 与 Steam 工坊版中零体积复用 60% 贴图，保证存档跨形态切换 100% 兼容且 0 MB 膨胀；
+  3. 升级创意工坊 640x360 预览图与 Mod 管理器 276x162 封面图为真实第一人称双弧风挡实效合成图；
+  4. 同步交付双击即跑的 `start_auto_dirt.bat` 与 `switch_dirt_state.bat` 到 `dist/`。
 """
 
 from __future__ import annotations
@@ -41,12 +39,14 @@ import tobj_writer  # noqa: E402
 
 BUILD_DIR = ROOT / "build"
 WINTER_BODY_DIR = BUILD_DIR / "winter_body"
+BODY_STATES_DIR = BUILD_DIR / "body_states"
 GLASS_MODELS_DIR = BUILD_DIR / "glass_models"
 GLASS_STATES_DIR = BUILD_DIR / "glass_states"
+GLASS_PNG_TEMP = BUILD_DIR / "_temp" / "glass_png"
 DIST_DIR = ROOT / "dist"
 WS_ASSETS_DIR = ROOT / "workshop_assets"
 
-MOD_VERSION = "2.1.0"
+MOD_VERSION = "2.2.0"
 MOD_AUTHOR = "WestPlay User"
 
 EDITION_SPECS = {
@@ -58,6 +58,7 @@ EDITION_SPECS = {
         "preview_jpg": WS_ASSETS_DIR / "workshop_preview.jpg",
         "desc_txt": WS_ASSETS_DIR / "description.txt",
         "paintjob_labels": [
+            ("auto", "VNL 860 Dirt - AUTO (Telemetry Dynamic Sync)", 100),
             ("30", "VNL 860 Dirt - 30% (Light Rain & Dust)", 1500),
             ("60", "VNL 860 Dirt - 60% (Medium Dry Dust & Mud)", 2000),
             ("100", "VNL 860 Dirt - 100% (Heavy Mud Road)", 2500),
@@ -71,6 +72,7 @@ EDITION_SPECS = {
         "preview_jpg": WS_ASSETS_DIR / "workshop_preview_winter.jpg",
         "desc_txt": WS_ASSETS_DIR / "description_winter.txt",
         "paintjob_labels": [
+            ("auto", "VNL 860 Winter - AUTO (Telemetry Dynamic Sync)", 100),
             ("30", "VNL 860 Winter - 30% (Light Salt & Frost)", 1500),
             ("60", "VNL 860 Winter - 60% (Road Salt & Slush)", 2000),
             ("100", "VNL 860 Winter - 100% (Heavy Highway Slush)", 2500),
@@ -105,33 +107,118 @@ def make_mat_text(diffuse: float, spec: float, shininess: float, tobj_vpath: str
 
 
 def make_edition_cover(size: tuple[int, int], out_path: Path, edition: str) -> None:
+    """
+    合成照片级第一人称驾驶室双弧风挡实效封面图（640x360 工坊预览图 / 276x162 管理器图标）：
+      1) 绘制带纵深透视的北美公路天空、远山/雪松林际线与车道线背景；
+      2) 真实 Alpha 叠加上本项目烘焙的 2025 VNL 双雨刮风挡污渍/残雪贴图 (heavy_100)；
+      3) 勾勒驾驶室 A 柱与仪表台暗角边框 + 顶部现代半透明徽标栏。
+    """
     w, h = size
     is_win = edition == "winter"
-    xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
     yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
-    blend = np.clip((xx * 0.72 + yy * 0.58 - 0.18) * 1.15, 0.0, 1.0)
+    xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
 
+    horizon = 0.56
+    # 1. 天空与地平线渐变
+    sky_t = np.clip(yy / horizon, 0.0, 1.0)
     if not is_win:
-        clean = np.array([232.0, 236.0, 240.0], dtype=np.float32)
-        dirt = np.array([92.0, 79.0, 62.0], dtype=np.float32)
-        accent = (194, 152, 92)
-        sub_txt = "STANDARD DIRT + 3D GLASS PACK"
+        sky_top = np.array([44.0, 92.0, 152.0], dtype=np.float32)
+        sky_hor = np.array([172.0, 194.0, 214.0], dtype=np.float32)
+        ground_far = np.array([124.0, 108.0, 86.0], dtype=np.float32)
+        ground_near = np.array([58.0, 52.0, 44.0], dtype=np.float32)
+        asphalt = np.array([44.0, 46.0, 50.0], dtype=np.float32)
+        lane_col = np.array([218.0, 190.0, 112.0], dtype=np.float32)
+        mtn_col = np.array([64.0, 78.0, 96.0], dtype=np.float32)
     else:
-        clean = np.array([235.0, 242.0, 250.0], dtype=np.float32)
-        dirt = np.array([108.0, 124.0, 146.0], dtype=np.float32)
-        accent = (135, 200, 248)
-        sub_txt = "FROSTY WINTER SNOW & SALT PACK"
+        sky_top = np.array([112.0, 128.0, 148.0], dtype=np.float32)
+        sky_hor = np.array([204.0, 212.0, 222.0], dtype=np.float32)
+        ground_far = np.array([198.0, 206.0, 216.0], dtype=np.float32)
+        ground_near = np.array([152.0, 162.0, 174.0], dtype=np.float32)
+        asphalt = np.array([68.0, 74.0, 82.0], dtype=np.float32)
+        lane_col = np.array([210.0, 218.0, 228.0], dtype=np.float32)
+        mtn_col = np.array([124.0, 136.0, 150.0], dtype=np.float32)
 
-    rgb = clean * (1.0 - blend[..., None]) + dirt * blend[..., None]
-    img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
-    draw = ImageDraw.Draw(img)
-    bar_h = max(40, int(h * 0.32))
-    draw.rectangle((0, 0, w, bar_h), fill=(18, 22, 30))
-    draw.rectangle((0, bar_h - 3, w, bar_h), fill=accent)
-    draw.text((int(w * 0.05), int(bar_h * 0.16)), "VOLVO VNL 2025 (860)", fill=(245, 245, 245))
-    draw.text((int(w * 0.05), int(bar_h * 0.55)), sub_txt, fill=accent)
+    sky = sky_top * (1.0 - sky_t[..., None] ** 1.3) + sky_hor * (sky_t[..., None] ** 1.3)
+    g_t = np.clip((yy - horizon) / (1.0 - horizon), 0.0, 1.0)
+    ground = ground_far * (1.0 - g_t[..., None]) + ground_near * g_t[..., None]
+    bg = np.where((yy < horizon)[..., None], sky, ground)
+
+    # 远山/林际线轮廓
+    ridge_h = horizon - (0.045 + 0.032 * np.sin(xx * 9.5 + 0.4) + 0.018 * np.cos(xx * 23.0))
+    is_mtn = (yy >= ridge_h) & (yy < horizon)
+    bg = np.where(is_mtn[..., None], mtn_col * 0.85 + bg * 0.15, bg)
+
+    # 透视公路梯形 + 车辙/标线
+    road_half_w = 0.03 + 0.44 * g_t
+    in_road = (yy >= horizon) & (np.abs(xx - 0.50) <= road_half_w)
+    bg = np.where(in_road[..., None], asphalt, bg)
+    if is_win:
+        # 冬季雪道上的两条黑色湿车辙与中央积雪分界
+        track_d = np.minimum(np.abs(np.abs(xx - 0.50) - road_half_w * 0.48), 1.0)
+        snow_cover = np.clip(track_d / np.maximum(0.01, road_half_w * 0.25), 0.0, 1.0) * in_road
+        bg = bg * (1.0 - snow_cover[..., None] * 0.48) + np.array([196.0, 204.0, 214.0]) * (snow_cover[..., None] * 0.48)
+    center_line = in_road & (np.abs(xx - 0.50) <= (0.002 + 0.008 * g_t)) & ((np.sin(g_t ** 0.45 * 36.0)) > -0.1)
+    bg = np.where(center_line[..., None], lane_col, bg)
+
+    # 2. 叠加本项目真实烘焙的 2025 VNL 双雨刮风挡污渍/残雪 RGBA 图层！
+    ws_png = GLASS_PNG_TEMP / edition / "heavy_100" / "windshield_dirt.png"
+    if not ws_png.exists():
+        ws_png = GLASS_PNG_TEMP / "heavy_100" / "windshield_dirt.png"
+    if ws_png.exists():
+        ws_im = Image.open(ws_png).convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
+        ws_arr = np.asarray(ws_im, dtype=np.float32)
+        # 适度增强封面上的颗粒与同心刮痕可见度（1.25x），保证缩略图一眼看清双弧雨刮造型
+        ws_a = np.clip((ws_arr[..., 3:4] / 255.0) * 1.25, 0.0, 0.94)
+        bg = bg * (1.0 - ws_a) + ws_arr[..., :3] * ws_a
+
+    # 3. 驾驶室左右 A 柱斜黑框与底部仪表台剪影（营造真实车内第一人称视角感）
+    pillar_l = xx < (0.055 - 0.032 * (1.0 - yy))
+    pillar_r = xx > (0.965 + 0.025 * (1.0 - yy))
+    dash_bot = yy > (0.91 + 0.03 * np.sin((xx - 0.2) * 3.14))
+    cab_frame = pillar_l | pillar_r | dash_bot
+    bg = np.where(cab_frame[..., None], np.array([18.0, 20.0, 24.0]), bg)
+
+    img = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+
+    # 4. 顶部半透明现代信息横幅 + 底部特性胶囊标签
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    accent = (232, 178, 96, 255) if not is_win else (130, 208, 255, 255)
+
+    bar_h = max(34, int(h * 0.21))
+    draw.rectangle((0, 0, w, bar_h), fill=(14, 18, 24, 208))
+    draw.rectangle((0, bar_h - 2, w, bar_h), fill=accent)
+
+    pad_x = max(8, int(w * 0.035))
+    title_str = "2025 VOLVO VNL  |  3D GLASS & BODY DIRT" if w >= 400 else "VNL 2025 DIRT PACK"
+    sub_str = (
+        "FROSTY WINTER EDITION  -  A-PILLAR SNOW, SALT & AUTO-SYNC"
+        if (is_win and w >= 400)
+        else ("FROSTY WINTER SNOW & SALT" if is_win else (
+            "STANDARD EDITION  -  TANDEM WIPER ARCS, OVERHANGS & AUTO-SYNC"
+            if w >= 400 else "3D GLASS + BODY + AUTO"
+        ))
+    )
+    draw.text((pad_x, int(bar_h * 0.16)), title_str, fill=(246, 248, 250, 255))
+    draw.text((pad_x, int(bar_h * 0.54)), sub_str, fill=accent)
+
+    if w >= 400:
+        pills = (
+            ["INSTANT 3D GLASS", "ROLLING WINDOWS", "FROSTY v6.2 READY", "AUTO TELEMETRY"]
+            if is_win
+            else ["INSTANT 3D GLASS", "ROLLING WINDOWS", "REALISTIC RAIN OK", "AUTO TELEMETRY"]
+        )
+        px = pad_x
+        py = h - 30
+        for pl in pills:
+            pw = len(pl) * 6 + 16
+            draw.rectangle((px, py, px + pw, py + 19), fill=(14, 18, 24, 210), outline=accent, width=1)
+            draw.text((px + 8, py + 4), pl, fill=(240, 244, 248, 255))
+            px += pw + 8
+
+    final_rgb = Image.alpha_composite(img, overlay).convert("RGB")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out_path, "JPEG", quality=92)
+    final_rgb.save(out_path, "JPEG", quality=94)
 
 
 def build_description_text(edition: str) -> str:
@@ -143,12 +230,12 @@ def build_description_text(edition: str) -> str:
             "[*] Enable in Mod Manager and load your save — works immediately on your truck without visiting a repair shop!\n"
             "[*] Subtle, realistic packed snow/slush pushed along the left A-pillar wiper reversal edge, lower-left corner, and bottom wiper trough.\n"
             "[*] Refined trapezoid side-window dust & frost tucked under the slanted mirror-brow overhang eave and sloping lower sill (rolls down with windows!).\n\n"
-            "[h1]2. Winter Road-Salt & Slush Body Paintjobs (VNL 860 / 74h)[/h1]\n"
-            "[*] 30% / 60% / 100% graded North American salted winter highway grime + matching sideskirts in Service Shop -> Paintjobs.\n\n"
+            "[h1]2. Winter Road-Salt & Slush Body Paintjobs + Rear Bumper & AUTO Sync (VNL 860 / 74h)[/h1]\n"
+            "[*] Includes 30% / 60% / 100% static tiers + AUTO (Telemetry Dynamic Sync) paintjob covering cab, sideskirts (74/42/dc), FlowBelow painted rear bumper (r_bumper.fl_pnt), and cab deflectors.\n\n"
             "[hr][/hr]\n"
             "2025 Volvo VNL 冬季雪景专版（适配 Grimes Frosty Winter v6.2）：\n"
-            "1. 3D 风挡与侧窗冬季效果：Mod 管理器勾选即生效！在原版精细颗粒与同心雨刮划丝基础上，于左 A 柱折返边、左下角与雨刮槽底保留少量写实半融残雪与公路盐霜膜；侧窗贴合后视镜上方斜房檐与斜底胶条并随窗升降。\n"
-            "2. 860 冬季盐霜雪泥车身+侧裙三档涂装（修理厂涂装栏可选 30%/60%/100%）。\n"
+            "1. 3D 风挡与侧窗冬季效果：Mod 管理器勾选即生效！左 A 柱折返边、左下角与雨刮槽底保留少量写实半融残雪与公路盐霜膜；侧窗贴合后视镜上方斜房檐与斜底胶条并随窗升降。\n"
+            "2. 860 冬季盐霜雪泥车身+侧裙+FlowBelow 后导流保险杠涂装（含 30%/60%/100% 及 AUTO 全车遥测同步档）。\n"
         )
     return (
         "Standard Edition Photorealistic Dirt Pack for the 2025 Volvo VNL (volvo.vnl2025) in ATS 1.62+.\n\n"
@@ -157,20 +244,39 @@ def build_description_text(edition: str) -> str:
         "[*] Photorealistic dried mineral granulation, jagged wiper-stop ridge, and true pivot-aligned concentric wiper smear arcs.\n"
         "[*] Refined trapezoid side-window dust & drip streaks tucked under the slanted mirror-brow overhang eave and sloping lower sill (rolls down with windows!).\n"
         "[*] Zero-conflict with Realistic Rain v5.2.1, Realistic Headlighting, Weather 4.0, True Mirror FOV, and Sound Fixes Pack.\n\n"
-        "[h1]2. Refined Body & Sideskirt Dirt Paintjobs (VNL 860 / 74h)[/h1]\n"
-        "[*] Equip under Paintjobs in any Service Shop: 30% Light / 60% Medium / 100% Heavy (refined mirror-brow overhang, roof brow & sideskirts).\n\n"
+        "[h1]2. Refined Body, Sideskirt & Rear Bumper Dirt Paintjobs + AUTO Sync (VNL 860 / 74h)[/h1]\n"
+        "[*] Equip under Paintjobs in any Service Shop: AUTO (Telemetry Dynamic Sync) or 30% / 60% / 100% static tiers.\n"
+        "[*] Covers cab overhangs, mirror caps, painted sideskirts (74/42/dc), FlowBelow painted rear bumper (r_bumper.fl_pnt), and cab deflectors.\n\n"
         "[hr][/hr]\n"
         "2025 Volvo VNL 原版写实污渍整合包（适配日常晴雨 & Realistic Rain v5.2.1）：\n"
         "1. 3D 透明玻璃污渍：Mod 管理器勾选即生效！照片级微砂砾颗粒、真实双雨刮同心刮丝、精细化后视镜上方斜房檐积灰与随窗升降侧窗。\n"
-        "2. 精细化 860 车身（含门框房檐、车顶前檐、后视镜壳）+ 侧裙三档污渍涂装。\n"
+        "2. 精细化 860 车身（含门框房檐、车顶前檐、后视镜壳）+ 侧裙 + FlowBelow 后导流保险杠污渍涂装（含 30%/60%/100% 及 AUTO 全车遥测同步档）。\n"
     )
 
 
-def write_edition_paintjob_sii(target_dir: Path, labels: list[tuple[str, str, int]]) -> None:
+def write_edition_paintjob_files(
+    target_dir: Path,
+    edition: str,
+    labels: list[tuple[str, str, int]],
+    default_state: str,
+    dynamic_auto_dds: bool,
+) -> None:
+    """
+    写入车身涂装 .sii、配套附件映射 (.ovr0 侧裙 + .ovr1 后保险杠/导流板)、以及对应的 .tobj / UI .mat：
+      - dynamic_auto_dds=True（本地全自动文件夹型 Mod）：
+        `vnl_dirt_auto*.tobj` 指向独立的 `vnl_dirt_auto*.dds`，供 `dirt_daemon.py` 实时切换全车 5 态！
+      - dynamic_auto_dds=False（单文件 .scs / 创意工坊静态包）：
+        `vnl_dirt_auto*.tobj` 零开销指向 `vnl_dirt_60*.dds`（0 MB 额外体积，且与文件夹版存档 100% 互通！）。
+    """
     def_dir = target_dir / "def" / "vehicle" / "truck" / "volvo.vnl2025" / "paint_job"
     acc_dir = def_dir / "accessory"
+    pj_tex_dir = target_dir / "vehicle" / "truck" / "upgrade" / "paintjob" / "vnl_dirt"
+    ui_dir = target_dir / "material" / "ui" / "accessory"
     def_dir.mkdir(parents=True, exist_ok=True)
     acc_dir.mkdir(parents=True, exist_ok=True)
+    pj_tex_dir.mkdir(parents=True, exist_ok=True)
+    ui_dir.mkdir(parents=True, exist_ok=True)
+
     sideskirt_tokens = [
         "sideskirt.std_pnt_74",
         "sideskirt.std_pnt_42",
@@ -199,36 +305,82 @@ def write_edition_paintjob_sii(target_dir: Path, labels: list[tuple[str, str, in
             "}\n}\n"
         )
         (def_dir / f"{unit}.sii").write_text(sii, encoding="utf-8")
+
         acc_sii = (
             "SiiNunit\n{\n"
             "simple_paint_job_data : .ovr0\n{\n"
             f'    paint_job_mask: "/vehicle/truck/upgrade/paintjob/vnl_dirt/{unit}_sideskirt.tobj"\n'
             f"{acc_lines}\n"
+            "}\n\n"
+            "simple_paint_job_data : .ovr1\n{\n"
+            f'    paint_job_mask: "/vehicle/truck/upgrade/paintjob/vnl_dirt/{unit}_rear_acc.tobj"\n'
+            '    acc_list[]: "r_bumper.fl_pnt"\n'
+            '    acc_list[]: "cabdefl.std_74m"\n'
             "}\n}\n"
         )
         (acc_dir / f"{unit}.sii").write_text(acc_sii, encoding="utf-8")
 
+        # .tobj 目标 DDS：静态包中 auto 复用 60%，文件夹包中 auto 拥有独立动态 DDS
+        dds_stem = "vnl_dirt_60" if (tier_key == "auto" and not dynamic_auto_dds) else unit
+        for suffix in ("", "_sideskirt", "_rear_acc"):
+            tobj_writer.write_tobj(
+                pj_tex_dir / f"{unit}{suffix}.tobj",
+                f"/vehicle/truck/upgrade/paintjob/vnl_dirt/{dds_stem}{suffix}.dds",
+                preset="paintjob",
+            )
 
-def populate_mod_root(target_dir: Path, edition: str, default_state: str, is_workshop: bool) -> None:
+        # UI 图标 .tobj & .mat
+        tobj_writer.write_tobj(
+            ui_dir / f"{unit}.tobj",
+            f"/material/ui/accessory/{unit}.dds",
+            preset="ui",
+        )
+        (ui_dir / f"{unit}.mat").write_text(
+            f'material : "ui"\n{{\n    texture : "{unit}.tobj"\n    texture_name : "texture"\n}}\n',
+            encoding="utf-8",
+        )
+
+    # 若为本地全自动文件夹包，将初始默认状态 (default_state) 的动态车身/侧裙/后杠 DDS 考入 paintjob 目录
+    if dynamic_auto_dds:
+        b_state_dir = BODY_STATES_DIR / edition / default_state
+        if not b_state_dir.exists():
+            raise FileNotFoundError(f"Missing body state textures: {b_state_dir}")
+        for suffix in ("", "_sideskirt", "_rear_acc"):
+            shutil.copy2(b_state_dir / f"vnl_dirt_auto{suffix}.dds", pj_tex_dir / f"vnl_dirt_auto{suffix}.dds")
+    else:
+        # 确保静态包中不含多余的 vnl_dirt_auto*.dds（保持 .scs 精简不膨胀）
+        for suffix in ("", "_sideskirt", "_rear_acc"):
+            extra_p = pj_tex_dir / f"vnl_dirt_auto{suffix}.dds"
+            if extra_p.exists():
+                extra_p.unlink()
+
+
+def populate_mod_root(
+    target_dir: Path,
+    edition: str,
+    default_state: str,
+    is_workshop: bool,
+    dynamic_auto_dds: bool,
+) -> None:
     if target_dir.exists():
         shutil.rmtree(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
     spec = EDITION_SPECS[edition]
 
-    # 1. 复制对应季节的车身/侧裙 DDS 与 UI 图标 DDS + 写入 .tobj / .mat / .sii
-    # 先复制 build/ 下的通用 .tobj 与 UI .mat
+    # 1. 复制对应季节的静态车身/侧裙/后导流 DDS 与 UI 图标 DDS
+    body_root = WINTER_BODY_DIR if edition == "winter" else BUILD_DIR
     for sub in ("material", "vehicle"):
-        src = BUILD_DIR / sub
+        src = body_root / sub
         if src.exists():
             shutil.copytree(src, target_dir / sub, dirs_exist_ok=True)
-    # 若为冬季版，用 build/winter_body/ 下的冬季盐霜车身/侧裙/图标 DDS 覆盖对应 DDS
-    if edition == "winter":
-        for sub in ("material", "vehicle"):
-            wsrc = WINTER_BODY_DIR / sub
-            if wsrc.exists():
-                shutil.copytree(wsrc, target_dir / sub, dirs_exist_ok=True)
 
-    write_edition_paintjob_sii(target_dir, spec["paintjob_labels"])
+    write_edition_paintjob_files(
+        target_dir,
+        edition,
+        spec["paintjob_labels"],
+        default_state=default_state,
+        dynamic_auto_dds=dynamic_auto_dds,
+    )
 
     # 2. 复制 6 组原位叠层 3D 玻璃模型 (.pmd/.pmg)
     shutil.copytree(GLASS_MODELS_DIR, target_dir, dirs_exist_ok=True)
@@ -259,7 +411,7 @@ def populate_mod_root(target_dir: Path, edition: str, default_state: str, is_wor
     shutil.copy2(state_src / "windshield_dirt.dds", tex_dir / "windshield_dirt.dds")
     shutil.copy2(state_src / "sidewindow_dirt.dds", tex_dir / "sidewindow_dirt.dds")
 
-    # 5. 封面与简介
+    # 5. 写实封面与简介
     make_edition_cover((276, 162), target_dir / "mod_icon.jpg", edition)
     (target_dir / "description.txt").write_text(build_description_text(edition), encoding="utf-8")
 
@@ -279,7 +431,7 @@ def populate_mod_root(target_dir: Path, edition: str, default_state: str, is_wor
     (target_dir / "manifest.sii").write_text(manifest, encoding="utf-8")
 
 
-def validate_combined_mod(mod_dir: Path, label: str) -> bool:
+def validate_combined_mod(mod_dir: Path, label: str, expect_dynamic_auto_dds: bool) -> bool:
     print(f"\n=== 全链路自动化校验 [{label}]: {mod_dir} ===")
     all_ok = True
 
@@ -317,16 +469,35 @@ def validate_combined_mod(mod_dir: Path, label: str) -> bool:
             all_ok = False
 
     pj_dir = mod_dir / "def" / "vehicle" / "truck" / "volvo.vnl2025" / "paint_job"
-    for tier in ("30", "60", "100"):
+    for tier in ("auto", "30", "60", "100"):
         sii = (pj_dir / f"vnl_dirt_{tier}.sii").read_text(encoding="utf-8")
         acc = (pj_dir / "accessory" / f"vnl_dirt_{tier}.sii").read_text(encoding="utf-8")
+        # 校验车身、侧裙 (.ovr0)、后保险杠/导流板 (.ovr1) 三个 .tobj 指向的 .dds 全部真实存在！
+        tobj_ok = True
+        for suffix in ("", "_sideskirt", "_rear_acc"):
+            tp = mod_dir / "vehicle" / "truck" / "upgrade" / "paintjob" / "vnl_dirt" / f"vnl_dirt_{tier}{suffix}.tobj"
+            tinfo = tobj_writer.read_tobj(tp)
+            dp = mod_dir / tinfo["path"].lstrip("/")
+            if not dp.exists():
+                tobj_ok = False
+            if tier == "auto" and expect_dynamic_auto_dds and "vnl_dirt_auto" not in tinfo["path"]:
+                tobj_ok = False
+            if tier == "auto" and not expect_dynamic_auto_dds and "vnl_dirt_60" not in tinfo["path"]:
+                tobj_ok = False
+
+        ui_tobj = mod_dir / "material" / "ui" / "accessory" / f"vnl_dirt_{tier}.tobj"
+        ui_dds = mod_dir / tobj_writer.read_tobj(ui_tobj)["path"].lstrip("/")
+
         ok = (
             'part_type: "aftermarket"' in sii
             and 'suitable_for[]: "74h.volvo.vnl2025.cabin"' in sii
             and "sideskirt.std_pnt_74" in acc
-            and "sideskirt.std_pnt_dc" in acc
+            and "r_bumper.fl_pnt" in acc
+            and "cabdefl.std_74m" in acc
+            and tobj_ok
+            and ui_dds.exists()
         )
-        print(f"[{'PASS' if ok else 'FAIL'}] PAINTJOB vnl_dirt_{tier}.sii")
+        print(f"[{'PASS' if ok else 'FAIL'}] PAINTJOB vnl_dirt_{tier:4s}.sii (body + sideskirt + r_bumper.fl_pnt + cabdefl + UI)")
         if not ok:
             all_ok = False
 
@@ -342,26 +513,23 @@ def package_zip_stored(src_dir: Path, out_scs: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="构建 2025 Volvo VNL 原版 + 冬季版双套整合污渍 Mod")
+    parser = argparse.ArgumentParser(description="构建 2025 Volvo VNL 原版 + 冬季版双套整合污渍 Mod (v2.2.0)")
     parser.add_argument("--state", default="medium_60", choices=generate_glass_dirt_textures.STATES)
     parser.add_argument("--skip-build-steps", action="store_true")
     args = parser.parse_args()
 
-    # 确保基础 .tobj 与 UI .mat 已生成
-    build_mod.write_manifest()
-    build_mod.write_paintjob_definitions()
-    build_mod.write_tobj_and_mat_files()
-
     if not args.skip_build_steps:
         if not (GLASS_MODELS_DIR / "vehicle/truck/volvo_vnl2025/accessory/f_window/basic.pmd").exists():
             build_glass_models.main()
-        if not (WINTER_BODY_DIR / "vehicle/truck/upgrade/paintjob/vnl_dirt/vnl_dirt_60.dds").exists():
+        if not (BODY_STATES_DIR / "winter" / "rain_washed" / "vnl_dirt_auto_rear_acc.dds").exists():
             generate_dirt_textures.generate_edition_body_textures("standard", False)
             generate_dirt_textures.generate_edition_body_textures("winter", False)
         if not (GLASS_STATES_DIR / "winter" / args.state / "windshield_dirt.dds").exists():
             generate_glass_dirt_textures.generate_all_glass_textures(("standard", "winter"))
 
     all_ok = True
+    static_stage = BUILD_DIR / "_static_pkg_stage"
+
     for edition in ("standard", "winter"):
         spec = EDITION_SPECS[edition]
         folder_mod = spec["folder_mod"]
@@ -369,16 +537,19 @@ def main() -> int:
         ws_dir = spec["ws_dir"]
         ws_uni = ws_dir / "universal"
 
-        populate_mod_root(folder_mod, edition, args.state, is_workshop=False)
-        package_zip_stored(folder_mod, scs_out)
+        # 1. 本地全自动文件夹型 Mod（包含独立的 vnl_dirt_auto*.dds 动态全车同步贴图）
+        populate_mod_root(folder_mod, edition, args.state, is_workshop=False, dynamic_auto_dds=True)
 
+        # 2. 单文件静态 .scs 包（auto 槽零开销复用 60%，保持 .scs 轻量不膨胀）
+        populate_mod_root(static_stage, edition, args.state, is_workshop=False, dynamic_auto_dds=False)
+        package_zip_stored(static_stage, scs_out)
         if edition == "standard":
-            # 同步维护旧文件名兼容副本
             shutil.copy2(scs_out, DIST_DIR / "volvo_vnl2025_dirt_combined.scs")
 
+        # 3. Steam 创意工坊上传目录
         if ws_dir.exists():
             shutil.rmtree(ws_dir)
-        populate_mod_root(ws_uni, edition, args.state, is_workshop=True)
+        populate_mod_root(ws_uni, edition, args.state, is_workshop=True, dynamic_auto_dds=False)
         (ws_dir / "versions.sii").write_text(
             'SiiNunit\n{\npackage_version_info : .universal\n{\n    package_name: "universal"\n}\n}\n',
             encoding="utf-8",
@@ -386,18 +557,27 @@ def main() -> int:
         make_edition_cover((640, 360), spec["preview_jpg"], edition)
         spec["desc_txt"].write_text(build_description_text(edition), encoding="utf-8")
 
-        if not validate_combined_mod(folder_mod, f"{edition}-folder"):
+        if not validate_combined_mod(folder_mod, f"{edition}-folder-dynamic", expect_dynamic_auto_dds=True):
             all_ok = False
-        if not validate_combined_mod(ws_uni, f"{edition}-workshop"):
+        if not validate_combined_mod(ws_uni, f"{edition}-workshop-lean", expect_dynamic_auto_dds=False):
             all_ok = False
 
-    print("\n=== 双版本构建产物汇总 ===")
+    if static_stage.exists():
+        shutil.rmtree(static_stage)
+
+    # 同步快捷双击启动器到 dist/ 方便直接双击使用
+    for bat in ("start_auto_dirt.bat", "switch_dirt_state.bat"):
+        bat_src = ROOT / "github_repo" / bat
+        if bat_src.exists():
+            shutil.copy2(bat_src, DIST_DIR / bat)
+
+    print("\n=== 双版本构建产物汇总 (v2.2.0) ===")
     for ed in ("standard", "winter"):
         sp = EDITION_SPECS[ed]
         sz = sp["scs_out"].stat().st_size / (1024 * 1024)
-        print(f"  [{ed.upper():8s}] 文件夹 Mod: {sp['folder_mod']}")
-        print(f"  [{ed.upper():8s}] 单文件 SCS: {sp['scs_out']} ({sz:.2f} MB)")
-        print(f"  [{ed.upper():8s}] 工坊目录:   {sp['ws_dir']}")
+        print(f"  [{ed.upper():8s}] 文件夹 Mod (全车动态): {sp['folder_mod']}")
+        print(f"  [{ed.upper():8s}] 单文件 SCS (精简直装): {sp['scs_out']} ({sz:.2f} MB)")
+        print(f"  [{ed.upper():8s}] 创意工坊目录:          {sp['ws_dir']}")
     return 0 if all_ok else 1
 
 

@@ -6,10 +6,10 @@ Designed specifically to pair with Grimes Frosty Winter Weather Mod (zero file c
 [*] Subtle, realistic packed snow/slush pushed along the left A-pillar wiper reversal edge, lower-left corner, and bottom wiper trough.
 [*] Refined trapezoid side-window dust & frost tucked under the slanted mirror-brow overhang eave and sloping lower sill (rolls down with windows!).
 
-[h1]2. Winter Road-Salt & Slush Body Paintjobs (VNL 860 / 74h)[/h1]
-[*] 30% / 60% / 100% graded North American salted winter highway grime + matching sideskirts in Service Shop -> Paintjobs.
+[h1]2. Winter Road-Salt & Slush Body Paintjobs + Rear Bumper & AUTO Sync (VNL 860 / 74h)[/h1]
+[*] Includes 30% / 60% / 100% static tiers + AUTO (Telemetry Dynamic Sync) paintjob covering cab, sideskirts (74/42/dc), FlowBelow painted rear bumper (r_bumper.fl_pnt), and cab deflectors.
 
 [hr][/hr]
 2025 Volvo VNL 冬季雪景专版（适配 Grimes Frosty Winter v6.2）：
-1. 3D 风挡与侧窗冬季效果：Mod 管理器勾选即生效！在原版精细颗粒与同心雨刮划丝基础上，于左 A 柱折返边、左下角与雨刮槽底保留少量写实半融残雪与公路盐霜膜；侧窗贴合后视镜上方斜房檐与斜底胶条并随窗升降。
-2. 860 冬季盐霜雪泥车身+侧裙三档涂装（修理厂涂装栏可选 30%/60%/100%）。
+1. 3D 风挡与侧窗冬季效果：Mod 管理器勾选即生效！左 A 柱折返边、左下角与雨刮槽底保留少量写实半融残雪与公路盐霜膜；侧窗贴合后视镜上方斜房檐与斜底胶条并随窗升降。
+2. 860 冬季盐霜雪泥车身+侧裙+FlowBelow 后导流保险杠涂装（含 30%/60%/100% 及 AUTO 全车遥测同步档）。
